@@ -30,6 +30,28 @@ Use `--solicitante "Nome"` só quando outra pessoa pediu aquilo. Depois faça o 
 
 ---
 
+## v3.9.7.4 · Correção · 2026-12-01 13:07
+
+**Agendador: reativar ou mudar o horário de um agendamento não repõe mais meses de execuções perdidas**
+
+- **Commits:** backend `2e4d2e0`
+
+**Problema:** Um agendamento parado desde junho, ao ser reativado, mantinha a próxima execução de junho. O motor repunha os horários perdidos de 100 em 100 e criava uma task por ciclo, cada uma pedindo um horário de meses atrás (28/06, 01/07, 04/07...), até alcançar o presente. As políticas ignore_if_running e enqueue_if_none_pending não olhavam se o horário já tinha passado.
+
+**Solução:** Reativar recalcula a próxima execução a partir de agora (agendamento uma vez e data futura ficam como estão). Mudar cron, fuso ou intervalo também recalcula. Quando há mais de 100 horários atrasados o atraso é descartado, a próxima execução vai para depois de agora e o motivo aparece no agendamento. Com horário vencido, as duas políticas rodam uma vez agora, nunca com a data antiga.
+
+<details>
+<summary>Arquivos alterados (4)</summary>
+
+- `M` backend · `app/services/schedule_service.py`
+- `M` backend · `app/services/scheduler_engine_service.py`
+- `M` backend · `tests/test_dashboard_hourly_load.py`
+- `A` backend · `tests/test_schedule_backfill.py`
+
+</details>
+
+---
+
 ## v3.9.7.3 · Correção · 2026-11-23 18:03
 
 **Log da task: acentos certos na tela e log completo depois do fim da task**
