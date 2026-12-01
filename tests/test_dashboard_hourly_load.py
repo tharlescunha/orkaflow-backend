@@ -103,7 +103,9 @@ class HourlyLoadTests(unittest.TestCase):
 
     def test_24h_hora_repetida_nas_pontas_nao_se_mistura(self):
         agora = datetime.now(UTC)
-        self._task(self.r1, agora - timedelta(minutes=5), 1)
+        # Sem cruzar a virada da hora (nos primeiros 5 minutos da hora, "5 min atrás" cairia na hora anterior).
+        inicio_da_hora = agora.replace(minute=0, second=0, microsecond=0)
+        self._task(self.r1, max(agora - timedelta(minutes=5), inicio_da_hora), 1)
         data = self.svc.get_hourly_load(period="1d")
         agora_local = agora.astimezone(BRT)
         mesma_hora = [h for h in data.hours if h.hour == agora_local.hour]

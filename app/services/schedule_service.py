@@ -1,5 +1,6 @@
 # app\services\schedule_service.py
 
+from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
@@ -287,7 +288,27 @@ class ScheduleService:
         if merged["schedule_type"] == ScheduleType.CALENDAR:
             data["cron_expression"] = None
 
+        # Mudou o que define o horário: a próxima execução gravada pode já não valer.
+        timing_keys = ("schedule_type", "cron_expression", "timezone", "calendar_type", "interval_value", "interval_unit")
+        timing_changed = any(
+            key in data and data[key] != getattr(schedule, key, None) for key in timing_keys
+        )
+        if timing_changed and "next_run_at" not in data:
+            if ScheduleService._next_run_is_stale(schedule) or merged["schedule_type"] == ScheduleType.CRON:
+                # O motor recalcula a partir de agora (cron: próximo horário do cron; intervalo: como na criação).
+                data["next_run_at"] = None
+
         return ScheduleRepository.update(db, schedule, data)
+
+    @staticmethod
+    def _next_run_is_stale(schedule) -> bool:
+        """True quando a próxima execução gravada já passou (agendamento parado, reativado ou ocioso)."""
+        next_run_at = getattr(schedule, "next_run_at", None)
+        if next_run_at is None:
+            return False
+        if next_run_at.tzinfo is None:
+            next_run_at = next_run_at.replace(tzinfo=UTC)
+        return next_run_at <= datetime.now(UTC)
 
     @staticmethod
     def pause(db: Session, schedule_id: int):
@@ -299,6 +320,11 @@ class ScheduleService:
     def reactivate(db: Session, schedule_id: int):
         schedule = ScheduleService.get(db, schedule_id)
         payload = {"status": ScheduleStatus.ACTIVE, "active": True}
+        # Parado desde junho e reativado em novembro: a próxima execução gravada é de junho e o motor
+        # reporia os meses perdidos. Zera para ele recalcular a partir de agora. Agendamento "uma vez"
+        # mantém a data (é o horário pedido) e o que ainda está no futuro também.
+        if schedule.calendar_type != CalendarType.ONCE and ScheduleService._next_run_is_stale(schedule):
+            payload["next_run_at"] = None
         return ScheduleRepository.update(db, schedule, payload)
 
     @staticmethod

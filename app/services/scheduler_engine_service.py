@@ -272,12 +272,28 @@ class SchedulerEngineService:
             iterations += 1
 
             if iterations >= self.MAX_BACKFILL_OCCURRENCES:
-                logger.warning(
-                    "backfill_limit_reached schedule=%s limit=%s",
-                    schedule.id,
-                    self.MAX_BACKFILL_OCCURRENCES,
-                )
                 break
+
+        if current_due is not None and current_due <= now_utc:
+            # Atraso grande (mais de MAX_BACKFILL_OCCURRENCES horários vencidos): o que passou há tanto tempo não é
+            # reposto. Antes, o motor gravava o 101º horário (ainda no passado) e criava uma task por ciclo com um
+            # horário de meses atrás até alcançar o presente. Agora descarta o atraso e vai direto ao próximo horário
+            # depois de agora; o motivo fica em last_skipped_reason.
+            skipped = len(due_times)
+            next_future = self._compute_next_after(schedule, now_utc)
+            logger.warning(
+                "backfill_limit_reached schedule=%s limit=%s atraso_descartado>=%s proximo=%s",
+                schedule.id,
+                self.MAX_BACKFILL_OCCURRENCES,
+                skipped,
+                next_future,
+            )
+            schedule.last_skipped_reason = (
+                f"Atraso de mais de {skipped} horários descartado (agendamento parado ou reativado); "
+                "a próxima execução foi recalculada a partir de agora."
+            )[:MAX_TEXT]
+            schedule.last_skipped_at = now_utc
+            return [], next_future
 
         return due_times, current_due
 
@@ -312,15 +328,18 @@ class SchedulerEngineService:
         latest_due = due_times_utc[-1]
         is_misfire = self._is_misfire(latest_due, now_utc)
 
+        # Horário vencido além da tolerância nunca vira task com a data antiga: roda uma vez agora.
+        run_time = now_utc if is_misfire else latest_due
+
         if policy == SchedulePolicy.IGNORE_IF_RUNNING:
             if has_running:
                 return [], "Execução ignorada: política IGNORE_IF_RUNNING e há task em execução."
-            return [latest_due], None
+            return [run_time], None
 
         if policy == SchedulePolicy.ENQUEUE_IF_NONE_PENDING:
             if has_pending:
                 return [], "Execução ignorada: política ENQUEUE_IF_NONE_PENDING e já há task pendente."
-            return [latest_due], None
+            return [run_time], None
 
         if policy == SchedulePolicy.RUN_IF_MISSED:
             if is_misfire:
