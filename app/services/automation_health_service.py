@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 from croniter import croniter
-from sqlalchemy import func, select
+from sqlalchemy import false, func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.domain.enums import (
@@ -200,7 +200,7 @@ class AutomationHealthService:
         latest_ids = (
             select(func.max(Task.id))
             .where(Task.automation_id.in_(automation_ids))
-            .where(Task.is_test.is_(False))  # a saúde da automação ignora as execuções de teste
+            .where(Task.is_test == false())  # a saúde da automação ignora as execuções de teste
             .group_by(Task.automation_id)
         )
         return (

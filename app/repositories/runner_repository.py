@@ -1,4 +1,4 @@
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, false, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.domain.enums import RunnerStatus, TaskStatus
@@ -204,11 +204,11 @@ class RunnerRepository:
             func.count(case((Task.status == TaskStatus.READY, 1))).label("ready_tasks_count"),
             func.count(case((Task.status == TaskStatus.STOP_REQUESTED, 1))).label("stop_requested_tasks_count"),
             # Resultados finais não contam as tasks de teste (o que está rodando ou na fila conta, é real).
-            func.count(case((and_(Task.status == TaskStatus.FINISHED, Task.is_test.is_(False)), 1))).label("finished_tasks_count"),
-            func.count(case((and_(Task.status == TaskStatus.ERROR, Task.is_test.is_(False)), 1))).label("error_tasks_count"),
-            func.count(case((and_(Task.status == TaskStatus.TIMEOUT, Task.is_test.is_(False)), 1))).label("timeout_tasks_count"),
-            func.count(case((and_(Task.status == TaskStatus.CANCELED, Task.is_test.is_(False)), 1))).label("canceled_tasks_count"),
-            func.count(case((and_(Task.status == TaskStatus.FORCED_STOP, Task.is_test.is_(False)), 1))).label("forced_stop_tasks_count"),
+            func.count(case((and_(Task.status == TaskStatus.FINISHED, Task.is_test == false()), 1))).label("finished_tasks_count"),
+            func.count(case((and_(Task.status == TaskStatus.ERROR, Task.is_test == false()), 1))).label("error_tasks_count"),
+            func.count(case((and_(Task.status == TaskStatus.TIMEOUT, Task.is_test == false()), 1))).label("timeout_tasks_count"),
+            func.count(case((and_(Task.status == TaskStatus.CANCELED, Task.is_test == false()), 1))).label("canceled_tasks_count"),
+            func.count(case((and_(Task.status == TaskStatus.FORCED_STOP, Task.is_test == false()), 1))).label("forced_stop_tasks_count"),
         ).where(Task.runner_id == runner_id)
 
         if date_from is not None:

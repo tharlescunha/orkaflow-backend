@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import false, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.domain.enums import RunnerStatus, TaskStatus
@@ -76,7 +76,7 @@ class DashboardRepository:
             )
             .where(Task.created_at >= date_from)
             .where(Task.created_at <= date_to)
-            .where(Task.is_test.is_(False))  # teste/desenvolvimento não entra no dashboard
+            .where(Task.is_test == false())  # teste/desenvolvimento não entra no dashboard
         )
 
         if repository_id is not None:
@@ -127,7 +127,7 @@ class DashboardRepository:
             .where(Task.started_at.is_not(None))
             .where(Task.started_at >= date_from)
             .where(Task.started_at <= date_to)
-            .where(Task.is_test.is_(False))
+            .where(Task.is_test == false())
         )
         if repository_id is not None:
             stmt = stmt.where(Automation.repository_id == repository_id)

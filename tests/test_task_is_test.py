@@ -140,3 +140,32 @@ class TaskIsTestTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SqlServerCompatibilityTests(unittest.TestCase):
+    """SQLite aceita `IS 0`, o SQL Server não: `coluna.is_(False)` derrubou o painel em produção (02/12/2026)."""
+
+    def test_no_boolean_is_comparison_in_app_code(self):
+        import pathlib
+        import re
+
+        root = pathlib.Path(__file__).resolve().parent.parent / "app"
+        offenders = [
+            f"{path.relative_to(root.parent)}:{number}"
+            for path in root.rglob("*.py")
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+            if not line.lstrip().startswith("#") and re.search(r"\.is_\((False|True)\)", line)
+        ]
+        self.assertEqual(offenders, [], "use `coluna == false()` / `== true()`: `IS 0` não existe no SQL Server")
+
+    def test_report_queries_compile_for_sql_server(self):
+        from sqlalchemy.dialects import mssql
+
+        from app.repositories.dashboard_repository import DashboardRepository
+        from app.repositories.runner_repository import RunnerRepository
+
+        stmt = DashboardRepository(None)._base_task_stmt(date_from=datetime.now(UTC), date_to=datetime.now(UTC))
+        sql = str(stmt.compile(dialect=mssql.dialect()))
+        self.assertIn("tasks.is_test = 0", sql)
+        self.assertNotIn("IS 0", sql)
+        self.assertIsNotNone(RunnerRepository)

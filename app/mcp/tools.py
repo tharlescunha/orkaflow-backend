@@ -12,7 +12,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import false, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.exceptions import NotFoundException, ValidationException
@@ -211,7 +211,7 @@ def ultimas_execucoes(db: Session, user: User, args: dict) -> dict:
     if not ids:
         return {"total": 0, "execucoes": []}
     last_ids = (
-        select(func.max(Task.id)).where(Task.automation_id.in_(ids), Task.is_test.is_(False)).group_by(Task.automation_id)
+        select(func.max(Task.id)).where(Task.automation_id.in_(ids), Task.is_test == false()).group_by(Task.automation_id)
     )
     tasks = {
         t.automation_id: t
@@ -237,7 +237,7 @@ def resumo_do_dia(db: Session, user: User, args: dict) -> dict:
     stmt = (
         select(Task)
         .options(selectinload(Task.automation))
-        .where(Task.created_at >= start, Task.created_at < end, Task.is_test.is_(False))
+        .where(Task.created_at >= start, Task.created_at < end, Task.is_test == false())
     )
     if args.get("automacao"):
         stmt = stmt.where(Task.automation_id == _find_automation(db, args["automacao"]).id)
@@ -432,7 +432,7 @@ def status_maquina(db: Session, user: User, args: dict) -> dict:
         _status(s)
         for (s,) in db.execute(
             select(Task.status).where(
-                Task.runner_id == runner.id, Task.created_at >= start, Task.created_at < end, Task.is_test.is_(False)
+                Task.runner_id == runner.id, Task.created_at >= start, Task.created_at < end, Task.is_test == false()
             )
         ).all()
     )
