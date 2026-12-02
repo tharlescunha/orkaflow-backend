@@ -76,6 +76,7 @@ class DashboardRepository:
             )
             .where(Task.created_at >= date_from)
             .where(Task.created_at <= date_to)
+            .where(Task.is_test.is_(False))  # teste/desenvolvimento não entra no dashboard
         )
 
         if repository_id is not None:
@@ -126,6 +127,7 @@ class DashboardRepository:
             .where(Task.started_at.is_not(None))
             .where(Task.started_at >= date_from)
             .where(Task.started_at <= date_to)
+            .where(Task.is_test.is_(False))
         )
         if repository_id is not None:
             stmt = stmt.where(Automation.repository_id == repository_id)

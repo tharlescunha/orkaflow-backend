@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.domain.enums import ExecutionMode, TaskStatus
@@ -74,6 +74,9 @@ class Task(Base, BaseModelMixin, TimestampMixin):
     progress_current: Mapped[int | None] = mapped_column(Integer, nullable=True)
     progress_total: Mapped[int | None] = mapped_column(Integer, nullable=True)
     progress_text: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # Execução de teste/desenvolvimento: aparece só na lista de tasks. Fica fora do dashboard, do "precisa de atenção",
+    # das estatísticas de erro e dos eventos/notificações (para testar um robô novo sem poluir os números).
+    is_test: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
 
     automation = relationship("Automation", back_populates="tasks")
     bot_version = relationship("BotVersion", back_populates="tasks")

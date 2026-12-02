@@ -106,6 +106,8 @@ class TaskBase(OrkaBaseSchema):
 
 class TaskCreate(TaskBase):
     parameters: list[TaskParameterCreate] = []
+    # Execução de teste/desenvolvimento: fica fora do dashboard, dos alertas e das estatísticas de erro.
+    is_test: bool = False
 
 
 class TaskUpdate(OrkaBaseSchema):
@@ -188,6 +190,7 @@ class TaskRead(OrkaBaseSchema):
     parent_task_id: int | None = None
 
     priority: int
+    is_test: bool = False
     status: TaskStatus
     requested_start_at: datetime | None = None
     started_at: datetime | None = None
@@ -251,6 +254,7 @@ class TaskListItem(OrkaBaseSchema):
     schedule_name: str | None = None
 
     priority: int
+    is_test: bool = False
     status: TaskStatus
 
     requested_start_at: datetime | None = None

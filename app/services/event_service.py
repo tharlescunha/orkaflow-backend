@@ -385,6 +385,8 @@ def trigger_types_for_task(task: Task) -> list[str]:
 
 def enqueue_for_task(db: Session, task: Task, trigger_types: list[str] | None = None, extra: dict | None = None) -> int:
     """Grava os disparos pendentes para a task. Nunca levanta exceção."""
+    if getattr(task, "is_test", False):
+        return 0  # teste/desenvolvimento não dispara aviso nem encadeia outro robô (a regra tem o botão de teste)
     try:
         types = trigger_types or trigger_types_for_task(task)
         rules = db.scalars(select(EventRule).where(EventRule.active == True)).all()  # noqa: E712

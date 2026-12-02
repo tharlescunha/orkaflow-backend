@@ -247,6 +247,7 @@ class TaskService:
             "schedule_name": self._get_schedule_name(task),
             "parent_task_id": task.parent_task_id,
             "priority": task.priority,
+            "is_test": bool(task.is_test),
             "status": task.status,
             "requested_start_at": task.requested_start_at,
             "started_at": task.started_at,
@@ -324,6 +325,7 @@ class TaskService:
         automation_ids: list[int] | None = None,
         runner_ids: list[int] | None = None,
         created_by: int | None = None,
+        is_test: bool | None = None,
     ):
         items, total = self.repository.list_all(
             skip=skip,
@@ -332,6 +334,7 @@ class TaskService:
             automation_ids=automation_ids,
             runner_ids=runner_ids,
             created_by=created_by,
+            is_test=is_test,
         )
 
         result = []
@@ -352,6 +355,7 @@ class TaskService:
                     "schedule_id": task.schedule_id,
                     "schedule_name": self._get_schedule_name(task),
                     "priority": task.priority,
+                    "is_test": bool(task.is_test),
                     "status": task.status,
                     "requested_start_at": task.requested_start_at,
                     "started_at": task.started_at,
@@ -513,6 +517,7 @@ class TaskService:
             "schedule_id": payload.schedule_id,
             "parent_task_id": payload.parent_task_id,
             "priority": payload.priority,
+            "is_test": bool(getattr(payload, "is_test", False)),
             "status": status,
             "requested_start_at": requested_start_at,
             "timeout_seconds": timeout_seconds,

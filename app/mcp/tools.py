@@ -210,7 +210,9 @@ def ultimas_execucoes(db: Session, user: User, args: dict) -> dict:
     ids = [a.id for a in automations]
     if not ids:
         return {"total": 0, "execucoes": []}
-    last_ids = select(func.max(Task.id)).where(Task.automation_id.in_(ids)).group_by(Task.automation_id)
+    last_ids = (
+        select(func.max(Task.id)).where(Task.automation_id.in_(ids), Task.is_test.is_(False)).group_by(Task.automation_id)
+    )
     tasks = {
         t.automation_id: t
         for t in db.scalars(
@@ -235,7 +237,7 @@ def resumo_do_dia(db: Session, user: User, args: dict) -> dict:
     stmt = (
         select(Task)
         .options(selectinload(Task.automation))
-        .where(Task.created_at >= start, Task.created_at < end)
+        .where(Task.created_at >= start, Task.created_at < end, Task.is_test.is_(False))
     )
     if args.get("automacao"):
         stmt = stmt.where(Task.automation_id == _find_automation(db, args["automacao"]).id)
@@ -429,7 +431,9 @@ def status_maquina(db: Session, user: User, args: dict) -> dict:
     today = Counter(
         _status(s)
         for (s,) in db.execute(
-            select(Task.status).where(Task.runner_id == runner.id, Task.created_at >= start, Task.created_at < end)
+            select(Task.status).where(
+                Task.runner_id == runner.id, Task.created_at >= start, Task.created_at < end, Task.is_test.is_(False)
+            )
         ).all()
     )
     state = _runner_state(runner, len(executing))
@@ -523,6 +527,7 @@ def criar_task(db: Session, user: User, args: dict) -> dict:
         runner_id=runner_id,
         priority=int(args.get("prioridade") or automation.default_priority or 5),
         parameters=parameters,
+        is_test=bool(args.get("teste")),
     )
     created = TaskService(db).create_manual_task(payload=payload, created_by=user.id)
     task = db.get(Task, created["id"])
@@ -647,7 +652,8 @@ TOOLS: list[Tool] = [
          "'parametros' sobrescreve os de execução (ex.: {\"filial\": \"010\"}).",
          _schema({"automacao": _AUTOMACAO, "maquina": _MAQUINA,
                   "parametros": {"type": "object", "description": "Parâmetros de execução extras."},
-                  "prioridade": {"type": "integer", "minimum": 1, "maximum": 10}}, ["automacao"]),
+                  "prioridade": {"type": "integer", "minimum": 1, "maximum": 10},
+                  "teste": {"type": "boolean", "description": "true = execução de teste/desenvolvimento: fica fora do dashboard, dos alertas e das estatísticas de erro."}}, ["automacao"]),
          criar_task, read_only=False),
     Tool("parar_task", "Parar uma task",
          "Pede para a máquina encerrar uma task em execução (ou cancela se ainda está na fila).",

@@ -62,6 +62,7 @@ class TaskRepository:
         automation_ids: list[int] | None = None,
         runner_ids: list[int] | None = None,
         created_by: int | None = None,
+        is_test: bool | None = None,
     ) -> tuple[Sequence[Task], int]:
 
         # compatibilidade com código antigo
@@ -86,6 +87,10 @@ class TaskRepository:
         if created_by is not None:
             stmt = stmt.where(Task.created_by == created_by)
             count_stmt = count_stmt.where(Task.created_by == created_by)
+
+        if is_test is not None:
+            stmt = stmt.where(Task.is_test == is_test)
+            count_stmt = count_stmt.where(Task.is_test == is_test)
 
         stmt = stmt.order_by(Task.id.desc()).offset(skip).limit(limit)
 

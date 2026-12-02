@@ -200,6 +200,7 @@ class AutomationHealthService:
         latest_ids = (
             select(func.max(Task.id))
             .where(Task.automation_id.in_(automation_ids))
+            .where(Task.is_test.is_(False))  # a saúde da automação ignora as execuções de teste
             .group_by(Task.automation_id)
         )
         return (

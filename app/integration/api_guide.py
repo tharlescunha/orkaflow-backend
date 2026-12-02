@@ -55,6 +55,7 @@ _TASK_EXAMPLE = {
     "schedule_name": "Estoque PO - a cada hora",
     "parent_task_id": None,
     "priority": 5,
+    "is_test": False,
     "status": "finished",
     "requested_start_at": None,
     "started_at": "2026-10-21T13:40:02Z",
@@ -1646,6 +1647,7 @@ GUIDE.update({
             "- `skip` / `limit` (1–500, padrão 100).\n"
             "- `status` ou `statuses` (repetível: `?statuses=error&statuses=timeout`).\n"
             "- `automation_id` ou `automation_ids` (repetível); `runner_id` ou `runner_ids`; `created_by`.\n"
+            "- `is_test`: `false` = só execuções reais; `true` = só as de teste/desenvolvimento; omitido = todas.\n"
             "Quando a forma plural é enviada, a singular é ignorada.\n\n"
             "Status: `waiting`/`ready` (fila), `scheduled` (aguardando `requested_start_at`), `running`, "
             "`stop_requested` (parada pedida), `finished` (sucesso), `error`/`timeout`/`forced_stop` (falha), "
@@ -1663,7 +1665,7 @@ GUIDE.update({
                     "schedule_id", "schedule_name", "priority", "status", "requested_start_at", "started_at",
                     "finished_at", "last_update_at", "created_at", "items_processed", "items_failed",
                     "execution_mode", "retry_count", "parent_task_id", "stop_requested", "waiting_reason",
-                    "correlation_id", "queue_name", "final_message", "execution_duration_seconds",
+                    "correlation_id", "queue_name", "final_message", "execution_duration_seconds", "is_test",
                 )}
             ],
             "total": 1,
@@ -1684,6 +1686,9 @@ GUIDE.update({
             "- `execution_mode`: `manual` (padrão), `api`, `retry`, `reprocess`, `scheduled` "
             "(`trigger` é reservado ao gatilho de sucesso).\n"
             "- `correlation_id`: id livre para você rastrear a execução no seu sistema.\n"
+            "- `is_test` (padrão `false`): marca a execução como teste/desenvolvimento. Ela aparece na lista de tasks e no "
+            "detalhe, mas fica fora do dashboard, do \"precisa de atenção\", das estatísticas de erro, da saúde das "
+            "automações e dos avisos/eventos (use ao subir um robô novo e testar várias vezes).\n"
             "- `parameters`: lista de `parameter_name`/`parameter_value`. Os nomes especiais "
             "`parameters_json` (JSON válido) e `runtime_parameters_json` (objeto JSON) são entregues ao robô; "
             "parâmetros obrigatórios da automação podem vir como chave dentro de `runtime_parameters_json`. "

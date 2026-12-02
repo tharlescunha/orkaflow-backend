@@ -43,6 +43,7 @@ def list_tasks(
     runner_id: int | None = Query(None),
     runner_ids: list[int] | None = Query(None),
     created_by: int | None = Query(None),
+    is_test: bool | None = Query(None, description="false = só tasks reais; true = só testes; vazio = todas"),
     service: TaskService = Depends(get_task_service),
 ):
     final_statuses = statuses
@@ -64,6 +65,7 @@ def list_tasks(
         automation_ids=final_automation_ids,
         runner_ids=final_runner_ids,
         created_by=created_by,
+        is_test=is_test,
     )
     return TaskListResponse(items=items, total=total)
 

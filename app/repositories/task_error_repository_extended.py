@@ -158,6 +158,10 @@ class TaskErrorRepositoryExtended:
         if task_id:
             stmt = stmt.where(TaskError.task_id == task_id)
             count_stmt = count_stmt.where(TaskError.task_id == task_id)
+        else:
+            # A lista geral de erros não mostra os de tasks de teste/desenvolvimento (pela task_id ainda aparecem).
+            stmt = stmt.where(Task.is_test.is_(False))
+            count_stmt = count_stmt.where(Task.is_test.is_(False))
 
         if automation_id:
             stmt = stmt.where(Task.automation_id == automation_id)
