@@ -30,6 +30,43 @@ Use `--solicitante "Nome"` só quando outra pessoa pediu aquilo. Depois faça o 
 
 ---
 
+## v3.9.8.0 · Melhoria · 2026-12-01 21:17
+
+**Tasks de teste/desenvolvimento: ficam na lista de Tasks, mas fora do dashboard, dos alertas e das estatísticas de erro**
+
+- **Commits:** backend `4da8804` · frontend `076f4dd`
+
+**Problema:** Ao subir um robô novo, os vários testes e erros apareciam no dashboard, em Precisa de atenção e nas estatísticas de falha, como se fossem falhas de verdade.
+
+**Solução:** Ao criar a task há a opção Rodar como teste / desenvolvimento (a API aceita is_test e o MCP aceita teste). A task aparece em Tasks com o selo teste, com resultado, logs e erros completos, mas não entra no dashboard, em Precisa de atenção, no contador de erros, na lista geral de erros, na saúde da automação, nas contagens finais da máquina nem nos avisos e eventos. Nova coluna tasks.is_test, com padrão falso.
+
+<details>
+<summary>Arquivos alterados (19)</summary>
+
+- `A` backend · `alembic/versions/d3f5a7b9c1e2_task_is_test.py`
+- `M` backend · `app/api/v1/tasks.py`
+- `M` backend · `app/integration/api_guide.py`
+- `M` backend · `app/mcp/tools.py`
+- `M` backend · `app/models/task.py`
+- `M` backend · `app/repositories/dashboard_repository.py`
+- `M` backend · `app/repositories/runner_repository.py`
+- `M` backend · `app/repositories/task_error_repository_extended.py`
+- `M` backend · `app/repositories/task_repository.py`
+- `M` backend · `app/schemas/task.py`
+- `M` backend · `app/services/automation_health_service.py`
+- `M` backend · `app/services/event_service.py`
+- `M` backend · `app/services/task_service.py`
+- `A` backend · `tests/test_task_is_test.py`
+- `M` frontend · `src/hooks/use-system-health.ts`
+- `M` frontend · `src/pages/tasks/task-create-page.tsx`
+- `M` frontend · `src/pages/tasks/task-detail-page.tsx`
+- `M` frontend · `src/pages/tasks/tasks-page.tsx`
+- `M` frontend · `src/services/api/tasks.ts`
+
+</details>
+
+---
+
 ## v3.9.7.4 · Correção · 2026-12-01 13:07
 
 **Agendador: reativar ou mudar o horário de um agendamento não repõe mais meses de execuções perdidas**
