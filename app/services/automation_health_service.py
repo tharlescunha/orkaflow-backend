@@ -144,7 +144,7 @@ class AutomationHealthService:
                     "scheduled_start_at": task.requested_start_at if health_status == "scheduled" else None,
                     "is_overdue": expected_window.is_overdue,
                     "has_recent_success": task is not None and task.status in FINAL_SUCCESS_STATUSES and not expected_window.is_overdue,
-                    "has_recent_error": task is not None and task.status in FINAL_ERROR_STATUSES,
+                    "has_recent_error": task is not None and task.status in FINAL_ERROR_STATUSES and not task.is_test,
                     "has_running_task": task is not None and task.status in RUNNING_STATUSES,
                     "machine_name": machine_name,
                     "machine_label": machine_label,
@@ -197,18 +197,19 @@ class AutomationHealthService:
     def _load_last_tasks(db: Session, automation_ids: list[int]) -> list[Task]:
         # Última task de cada automação = maior id (ids crescem com a criação). O ROW_NUMBER
         # sobre todas as tasks levava ~7 s com 38k linhas; MAX(id) por automação usa o índice.
-        latest_ids = (
-            select(func.max(Task.id))
-            .where(Task.automation_id.in_(automation_ids))
-            .where(Task.is_test == false())  # a saúde da automação ignora as execuções de teste
-            .group_by(Task.automation_id)
-        )
-        return (
-            db.query(Task)
-            .options(joinedload(Task.runner))
-            .filter(Task.id.in_(latest_ids))
-            .all()
-        )
+        # A saúde da automação olha as execuções reais. Execução de teste só entra quando a automação não tem
+        # nenhuma real (ex.: robô em desenvolvimento): aí o cartão mostra o último teste, sem alerta vermelho.
+        def latest(ids: list[int], *, only_real: bool) -> list[Task]:
+            latest_ids = select(func.max(Task.id)).where(Task.automation_id.in_(ids))
+            if only_real:
+                latest_ids = latest_ids.where(Task.is_test == false())
+            latest_ids = latest_ids.group_by(Task.automation_id)
+            return db.query(Task).options(joinedload(Task.runner)).filter(Task.id.in_(latest_ids)).all()
+
+        real = latest(automation_ids, only_real=True)
+        with_real = {task.automation_id for task in real}
+        only_tests = [automation_id for automation_id in automation_ids if automation_id not in with_real]
+        return real + (latest(only_tests, only_real=False) if only_tests else [])
 
     @staticmethod
     def _build_schedule_map(schedules: list[Schedule]) -> dict[int, Schedule]:
@@ -393,7 +394,8 @@ class AutomationHealthService:
         task: Task | None,
         expected_window: ExpectedWindowResult,
     ) -> tuple[str, str, str]:
-        if task and task.status in FINAL_ERROR_STATUSES:
+        # Falha de execução de teste/desenvolvimento não é erro de produção: cai em "atenção" (abaixo), nunca vermelho.
+        if task and task.status in FINAL_ERROR_STATUSES and not task.is_test:
             return "error", "Error", "red"
 
         if task and task.status in RUNNING_STATUSES:
@@ -463,6 +465,7 @@ class AutomationHealthService:
             "finished_at": task.finished_at,
             "last_update_at": task.last_update_at,
             "final_message": task.final_message,
+            "is_test": bool(task.is_test),
             "execution_duration_seconds": AutomationHealthService._calculate_execution_duration_seconds(task),
         }
 

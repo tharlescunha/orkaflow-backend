@@ -14,6 +14,7 @@ class AutomationHealthTaskResponse(BaseModel):
     finished_at: datetime | None = None
     last_update_at: datetime | None = None
     final_message: str | None = None
+    is_test: bool = False
     execution_duration_seconds: int | None = None
 
 

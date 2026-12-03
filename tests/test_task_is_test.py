@@ -90,10 +90,27 @@ class TaskIsTestTests(unittest.TestCase):
         item = {i["automation_id"]: i for i in AutomationHealthService.list(self.db)["items"]}[self.auto.id]
         self.assertFalse(item["has_recent_error"])
 
-    def test_health_with_only_tests_looks_like_never_ran(self):
-        self._finished(TaskStatus.ERROR, True)
+    def test_health_with_only_tests_shows_the_last_test_without_alert(self):
+        """Robô em desenvolvimento (só execuções de teste) não aparece como erro nem como 'nunca rodou'."""
+        failed = self._finished(TaskStatus.ERROR, True, 10)
         tasks = AutomationHealthService._load_last_tasks(self.db, [self.auto.id])
-        self.assertEqual(tasks, [])
+        self.assertEqual([t.id for t in tasks], [failed.id])
+        item = {i["automation_id"]: i for i in AutomationHealthService.list(self.db)["items"]}[self.auto.id]
+        self.assertFalse(item["has_recent_error"])
+        self.assertNotEqual(item["health_status"], "error")
+        self.assertTrue(item["last_task"]["is_test"])
+        self.assertIsNotNone(item["last_execution_at"])
+
+        self._finished(TaskStatus.FINISHED, True, 3)
+        item = {i["automation_id"]: i for i in AutomationHealthService.list(self.db)["items"]}[self.auto.id]
+        self.assertEqual(item["health_status"], "success")
+
+    def test_real_task_wins_over_a_more_recent_test_in_the_card(self):
+        real = self._finished(TaskStatus.FINISHED, False, 30)
+        self._finished(TaskStatus.ERROR, True, 5)
+        item = {i["automation_id"]: i for i in AutomationHealthService.list(self.db)["items"]}[self.auto.id]
+        self.assertEqual(item["last_task"]["id"], real.id)
+        self.assertEqual(item["health_status"], "success")
 
     def test_runner_final_counts_skip_tests_but_live_counts_stay(self):
         self._finished(TaskStatus.ERROR, False)
