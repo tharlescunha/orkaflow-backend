@@ -2,7 +2,12 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.schemas.worker import WorkerTaskLogCreate, WorkerTaskLogResponse
+from app.schemas.worker import (
+    WorkerTaskLogBatchCreate,
+    WorkerTaskLogBatchResponse,
+    WorkerTaskLogCreate,
+    WorkerTaskLogResponse,
+)
 from app.services.worker_service import WorkerService
 
 router = APIRouter(prefix="/worker/tasks", tags=["Worker Logs"])
@@ -16,3 +21,14 @@ def create_worker_task_log(
 ):
     service = WorkerService(db)
     return service.create_task_log(task_id, payload)
+
+
+@router.post("/{task_id}/logs/batch", response_model=WorkerTaskLogBatchResponse)
+def create_worker_task_logs_batch(
+    task_id: int,
+    payload: WorkerTaskLogBatchCreate,
+    db: Session = Depends(get_db),
+):
+    """Várias linhas de log numa chamada só (até 500)."""
+    service = WorkerService(db)
+    return service.create_task_logs_batch(task_id, payload)

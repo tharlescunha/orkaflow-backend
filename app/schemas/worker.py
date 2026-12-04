@@ -178,6 +178,31 @@ class WorkerTaskLogResponse(OrkaBaseSchema):
     task_id: int
 
 
+class WorkerTaskLogLine(OrkaBaseSchema):
+    """Uma linha dentro de um lote. `logged_at` é a hora em que o robô escreveu (o servidor ignora se for absurda)."""
+
+    level: TaskLogLevel
+    message: str
+    source: TaskLogSource = TaskLogSource.WORKER
+    reference: str | None = None
+    error_type: str | None = None
+    sequence_number: int | None = None
+    event_code: str | None = None
+    logged_at: datetime | None = None
+
+
+class WorkerTaskLogBatchCreate(OrkaBaseSchema):
+    uuid: str
+    token: str
+    lines: list[WorkerTaskLogLine] = Field(..., min_length=1, max_length=500)
+
+
+class WorkerTaskLogBatchResponse(OrkaBaseSchema):
+    message: str
+    task_id: int
+    received: int
+
+
 class WorkerTaskProgressRequest(OrkaBaseSchema):
     """Etapa atual informada pelo robô pelo maestro.step (o worker repassa quando muda)."""
 

@@ -3015,6 +3015,24 @@ GUIDE.update({
         },
         "example_response": {"message": "Log registrado com sucesso.", "task_id": 42730},
     },
+    "POST /api/v1/worker/tasks/{task_id}/logs/batch": {
+        "summary": "Envia várias linhas de log da task de uma vez",
+        "description": (
+            _WORKER + "Igual a `/logs`, mas com `lines` (de 1 a 500 linhas, cada uma com `level`, `message` e os mesmos "
+            "campos opcionais). O runner é conferido uma vez e a task é tocada uma vez, então é bem mais rápido que "
+            "uma chamada por linha. `logged_at` (opcional) é a hora em que o robô escreveu; o servidor só a usa se "
+            "estiver nas últimas 24 horas e não no futuro. Worker antigo continua usando `/logs`." + _WORKER_AUTH_ERRORS
+        ),
+        "example_request": {
+            "uuid": "6f1c2a9e-0000-4000-8000-000000000005",
+            "token": "token-do-runner-exemplo",
+            "lines": [
+                {"level": "info", "message": "Login no SAP realizado.", "sequence_number": 3, "logged_at": "2026-12-04T14:00:01Z"},
+                {"level": "info", "message": "Etapa 2 de 4.", "sequence_number": 4, "logged_at": "2026-12-04T14:00:02Z"},
+            ],
+        },
+        "example_response": {"message": "Logs registrados com sucesso.", "task_id": 42730, "received": 2},
+    },
     "POST /api/v1/worker/tasks/{task_id}/errors": {
         "summary": "Registra um erro da task",
         "description": (

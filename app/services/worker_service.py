@@ -2,7 +2,7 @@ import base64
 import binascii
 import json
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
@@ -31,6 +31,7 @@ from app.models.bot import Bot
 from app.models.bot_version import BotVersion
 from app.models.runner import Runner
 from app.models.task import Task
+from app.models.task_log import TaskLog
 from app.repositories.bot_repository import BotRepository
 from app.repositories.credential_repository import CredentialRepository
 from app.repositories.runner_repository import RunnerRepository
@@ -47,6 +48,7 @@ from app.schemas.worker import (
     WorkerSyncResponse,
     WorkerTaskActiveListResponse,
     WorkerTaskErrorResponse,
+    WorkerTaskLogBatchResponse,
     WorkerTaskLogResponse,
     WorkerTaskReleaseStartupLocksResponse,
 )
@@ -1095,6 +1097,58 @@ class WorkerService:
         return WorkerTaskLogResponse(
             message="Log registrado com sucesso.",
             task_id=task.id,
+        )
+
+    # Mensagem maior que isto é cortada (o worker já limita a 4 mil; aqui é só uma proteção).
+    TASK_LOG_BATCH_MESSAGE_MAX = 20000
+
+    def create_task_logs_batch(self, task_id: int, payload) -> WorkerTaskLogBatchResponse:
+        """Várias linhas de log numa chamada só.
+
+        Uma linha por chamada custava 3 a 4 transações e uma ida e volta até o Azure por linha (cerca de 2 s), e a
+        task ficava "rodando" até as linhas acabarem. Aqui o runner é conferido uma vez, as linhas entram juntas e a
+        task é tocada uma vez.
+        """
+        runner = self._authenticate_runner(payload.uuid, payload.token)
+        task = self.task_repository.get_by_id(task_id)
+
+        self._validate_task_runner_ownership(task, runner)
+        self._mark_alive_now(runner, reason="task_log")
+
+        now = datetime.now(UTC)
+        rows = []
+        for line in payload.lines:
+            created_at = now
+            logged_at = line.logged_at
+            if logged_at is not None:
+                if logged_at.tzinfo is None:
+                    logged_at = logged_at.replace(tzinfo=UTC)
+                # Hora do robô só vale se for razoável (não no futuro, não de ontem); senão vale a do servidor.
+                if now - timedelta(hours=24) <= logged_at <= now + timedelta(minutes=1):
+                    created_at = logged_at
+            rows.append(
+                TaskLog(
+                    task_id=task.id,
+                    level=line.level,
+                    message=(line.message or "")[: self.TASK_LOG_BATCH_MESSAGE_MAX],
+                    source=line.source,
+                    reference=line.reference,
+                    error_type=line.error_type,
+                    sequence_number=line.sequence_number,
+                    event_code=line.event_code,
+                    runner_id=runner.id,
+                    created_at=created_at,
+                )
+            )
+        self.db.add_all(rows)
+
+        self._touch_task(task)
+        self.db.commit()
+
+        return WorkerTaskLogBatchResponse(
+            message="Logs registrados com sucesso.",
+            task_id=task.id,
+            received=len(rows),
         )
 
     def create_task_error(self, task_id: int, payload) -> WorkerTaskErrorResponse:
