@@ -1,9 +1,29 @@
 from datetime import datetime
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from app.schemas.bot_version import GitCommitRead
 from app.schemas.common import OrkaBaseSchema
+
+
+def _safe_relative_path(value: str | None) -> str | None:
+    """Caminho dentro da pasta do robô: sem '..', sem caminho absoluto e sem letra de unidade.
+
+    O worker executa o que o bot indicar (entrypoint) e instala o requirements indicado; um caminho que escapa da pasta
+    faria o robô rodar qualquer arquivo da máquina.
+    """
+    if value is None:
+        return value
+    normalized = value.strip().replace("\\", "/")
+    segments = normalized.split("/")
+    if (
+        normalized.startswith("/")
+        or (len(normalized) > 1 and normalized[1] == ":")
+        or ".." in segments
+        or chr(0) in value
+    ):
+        raise ValueError("Informe um caminho relativo dentro da pasta do robô (sem '..' e sem caminho absoluto).")
+    return value
 
 
 class BotBase(OrkaBaseSchema):
@@ -27,6 +47,9 @@ class BotBase(OrkaBaseSchema):
 class BotCreate(BotBase):
     initial_version: str = Field(..., min_length=1, max_length=50)
 
+    # Só na entrada: ler um bot antigo nunca pode falhar por causa do caminho gravado.
+    _check_paths = field_validator("entrypoint", "requirements_file")(_safe_relative_path)
+
 
 class BotUpdate(OrkaBaseSchema):
     name: str | None = Field(default=None, min_length=1, max_length=120)
@@ -43,6 +66,8 @@ class BotUpdate(OrkaBaseSchema):
     active: bool | None = None
     auto_update: bool | None = None
     reads_task_file_arg: bool | None = None
+
+    _check_paths = field_validator("entrypoint", "requirements_file")(_safe_relative_path)
 
 
 class BotRead(BotBase):

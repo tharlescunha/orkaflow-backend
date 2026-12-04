@@ -1203,18 +1203,40 @@ class WorkerService:
                 credential = self.credential_repository.get_by_id(next(iter(ids)))
 
         if credential is None:
+            # A senha está nas Variáveis da automação (sem credencial cadastrada): não há o que marcar, mas insistir
+            # com a senha recusada pode bloquear o usuário de serviço. Pausa os agendamentos da automação.
+            paused = health.pause_schedules_for_alert_without_credential(
+                task, motivo=payload.motivo, sistema=payload.sistema, chave=payload.chave
+            )
             add_task_log(
                 self.db,
                 task.id,
                 "Robô avisou credencial inválida, mas a task não usa nenhuma credencial cadastrada "
-                f"({payload.sistema or 'sistema não informado'}: {payload.mensagem or payload.motivo}).",
-                level=TaskLogLevel.WARNING,
+                f"({payload.sistema or 'sistema não informado'}: {payload.mensagem or payload.motivo}). "
+                + (
+                    f"Agendamentos pausados: {paused}. Confira a senha nas Variáveis da automação e reative o agendamento."
+                    if paused
+                    else "Nenhum agendamento foi pausado."
+                ),
+                level=TaskLogLevel.ERROR if paused else TaskLogLevel.WARNING,
                 source=TaskLogSource.BACKEND,
                 event_code="credential_alert",
                 runner_id=runner.id,
             )
+            event_service.enqueue_for_task(
+                self.db,
+                task,
+                trigger_types=["credential_invalid"],
+                extra={
+                    "credencial": payload.sistema or "variáveis da automação",
+                    "motivo": payload.motivo,
+                    "chave": payload.chave,
+                    "sistema": payload.sistema,
+                    "mensagem": payload.mensagem,
+                },
+            )
             self.db.commit()
-            return {"task_id": task.id, "credential_id": None, "status": "nao_encontrada", "schedules_paused": 0}
+            return {"task_id": task.id, "credential_id": None, "status": "nao_encontrada", "schedules_paused": paused}
 
         paused = health.mark_invalid(
             credential,

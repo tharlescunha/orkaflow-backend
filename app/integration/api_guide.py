@@ -2800,7 +2800,8 @@ GUIDE.update({
         "summary": "Registra (ou re-registra) a máquina e gera o token",
         "description": (
             _WORKER.replace("autentica pelo `uuid` e `token` do runner enviados no corpo, **não** por Bearer",
-                            "é a única rota do worker **sem autenticação**: é ela que gera o token")
+                            "exige `Authorization: Bearer` de um **administrador** (o instalador faz o login antes): "
+                            "é ela que gera o token")
             + "Chamado pelo instalador (`configurar_worker.bat`). Faz *upsert*: procura a máquina pelo `uuid`, "
             "depois pelo `name`; se achar, atualiza dados, troca o `uuid`, **gera um token novo** (o anterior "
             "deixa de valer) e reativa (inclusive se tinha sido removida); senão cria.\n\n"

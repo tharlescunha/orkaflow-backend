@@ -338,6 +338,45 @@ class CredentialHealthService:
             self.db.flush()
         return len(schedules)
 
+    def pause_schedules_for_alert_without_credential(
+        self,
+        task: Task,
+        *,
+        motivo: str | None,
+        sistema: str | None = None,
+        chave: str | None = None,
+    ) -> int:
+        """Alerta de senha de um robô que NÃO usa credencial cadastrada (a senha está nas Variáveis da automação).
+
+        Não há credencial para marcar, mas o risco é o mesmo: insistir com a senha recusada bloqueia o usuário de
+        serviço no sistema de destino. Pausa os agendamentos ativos da automação (a retentativa automática já não
+        acontece com agendamento pausado). Quem corrige a senha reativa o agendamento. Devolve quantos pausou.
+        Task de teste/desenvolvimento não pausa nada.
+        """
+        if getattr(task, "is_test", False):
+            return 0
+        status = normalize_motivo(motivo)
+        detail = " · ".join(p for p in [sistema, f"chave {chave}" if chave else None] if p) or "sistema não informado"
+        schedules = self.db.execute(
+            select(Schedule).where(
+                Schedule.automation_id == task.automation_id,
+                Schedule.active == True,  # noqa: E712
+                Schedule.status == ScheduleStatus.ACTIVE,
+            )
+        ).scalars().all()
+        for schedule in schedules:
+            schedule.status = ScheduleStatus.PAUSED
+            schedule.active = False
+            schedule.paused_reason = PAUSE_REASON
+            schedule.paused_credential_id = None
+            schedule.last_error = (
+                f"Pausado automaticamente: o robô avisou {status_label(status)} ({detail}). A automação usa a senha das "
+                "Variáveis, não uma credencial cadastrada: confira a senha e reative o agendamento."
+            )
+        if schedules:
+            self.db.flush()
+        return len(schedules)
+
     def reactivate_schedules_paused_by(self, credential: Credential) -> int:
         schedules = self.db.execute(
             select(Schedule).where(
