@@ -41,8 +41,12 @@ TRIGGERS: list[tuple[str, str, str]] = [
     ("credential_invalid", "Credencial inválida", "O robô avisou que a senha venceu, está errada ou o usuário foi bloqueado."),
     ("result_contains", "Retorno contém", "O resultado do robô (arquivo de resultado) tem a chave informada, opcionalmente com o valor esperado."),
     ("exit_code", "Código de saída igual a", "O robô terminou com o código de saída informado."),
+    ("runner_offline", "Máquina offline", "Uma máquina habilitada ficou sem sinal de vida por mais de 5 minutos (fora de manutenção). Só vale com escopo 'qualquer'."),
+    ("screen_frozen", "Tela da máquina parada", "O print da máquina ficou igual por 10 minutos ou mais: a tela e o robô podem ter travado. Só vale com escopo 'qualquer'."),
 ]
 TRIGGER_LABELS = {t: label for t, label, _ in TRIGGERS}
+# Gatilhos de máquina (não têm task nem automação): só funcionam com a regra no escopo "qualquer".
+RUNNER_TRIGGERS = {"runner_offline", "screen_frozen"}
 
 # nome, descrição, exemplo (tela e teste)
 VARIABLES: list[tuple[str, str, str]] = [
@@ -208,6 +212,8 @@ def _validate_rule_data(db: Session, data: dict) -> None:
         for scope_id in scope_ids:
             if db.get(Bot, scope_id) is None:
                 raise ValidationException(f"Bot #{scope_id} não encontrado.")
+    if data.get("trigger_type") in RUNNER_TRIGGERS and scope_type != "all":
+        raise ValidationException("Este gatilho vale para as máquinas, não para uma automação: use o escopo 'qualquer'.")
     config = data.get("trigger_config") or {}
     if data.get("trigger_type") == "result_contains" and not (config.get("key") or "").strip():
         raise ValidationException("Para 'Retorno contém' informe a chave do retorno (ex.: status).")
@@ -319,7 +325,7 @@ def build_variables(db: Session, task: Task | None, trigger_type: str, extra: di
         if isinstance(parsed, (dict, list)):
             _flatten("retorno", parsed, variables)
 
-    for key in ("credencial", "credencial_id", "motivo", "chave", "sistema"):
+    for key in ("credencial", "credencial_id", "motivo", "chave", "sistema", "runner"):
         if extra.get(key) is not None:
             variables[key] = str(extra[key])
     if extra.get("mensagem") and not variables.get("erro"):
@@ -418,6 +424,47 @@ def enqueue_for_task(db: Session, task: Task, trigger_types: list[str] | None = 
         return created
     except Exception:  # noqa: BLE001
         logger.exception("Eventos: falha ao enfileirar disparos da task %s", getattr(task, "id", None))
+        return 0
+
+
+def enqueue_for_runner(db: Session, runner, trigger_type: str, message: str) -> int:
+    """Disparos de máquina (offline, tela parada): só regras ativas no escopo "qualquer". Nunca levanta exceção.
+
+    Não faz commit; quem chama grava junto com o resto. A deduplicação (um aviso por ocorrência) é de quem chama.
+    """
+    try:
+        if trigger_type not in RUNNER_TRIGGERS:
+            return 0
+        rules = db.scalars(
+            select(EventRule).where(
+                EventRule.active == True,  # noqa: E712
+                EventRule.trigger_type == trigger_type,
+                EventRule.scope_type == "all",
+            )
+        ).all()
+        created = 0
+        for rule in rules:
+            variables = build_variables(
+                db, None, trigger_type, {"runner": getattr(runner, "label", None) or runner.name, "mensagem": message}
+            )
+            variables["regra"] = rule.name
+            db.add(
+                EventRun(
+                    rule_id=rule.id,
+                    rule_name=rule.name,
+                    task_id=None,
+                    automation_name=None,
+                    trigger_type=trigger_type,
+                    status="pending",
+                    variables_json=json.dumps(variables, ensure_ascii=False),
+                )
+            )
+            created += 1
+        if created:
+            db.flush()
+        return created
+    except Exception:  # noqa: BLE001
+        logger.exception("Eventos: falha ao enfileirar disparo da máquina %s", getattr(runner, "id", None))
         return 0
 
 

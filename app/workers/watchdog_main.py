@@ -60,9 +60,48 @@ def _purge_old_screenshots(db, logger):
         logger.exception("Falha ao limpar prints de erro antigos")
 
 
+# Aviso de máquina offline (regras de evento "Máquina offline"): uma vez por ocorrência, depois de 5 minutos sem sinal.
+RUNNER_OFFLINE_ALERT_AFTER_SECONDS = 300
+_offline_alerted: set[int] = set()
+
+
+def _alert_offline_runners(db, logger):
+    try:
+        from datetime import UTC, datetime
+
+        from sqlalchemy import select
+        from sqlalchemy.orm import selectinload
+
+        from app.models.runner import Runner
+        from app.services import event_service
+        from app.services.task_rules import as_aware, runner_in_maintenance
+
+        now = datetime.now(UTC)
+        runners = db.scalars(select(Runner).where(Runner.deleted_at.is_(None)).options(selectinload(Runner.config))).all()
+        created = 0
+        for runner in runners:
+            age = None if runner.last_heartbeat is None else (now - as_aware(runner.last_heartbeat)).total_seconds()
+            offline = bool(runner.enabled) and not runner_in_maintenance(runner) and age is not None and age >= RUNNER_OFFLINE_ALERT_AFTER_SECONDS
+            if not offline:
+                _offline_alerted.discard(runner.id)  # voltou (ou não conta): o próximo apagão avisa de novo
+                continue
+            if runner.id in _offline_alerted:
+                continue
+            _offline_alerted.add(runner.id)
+            message = f"{runner.label or runner.name}: sem sinal de vida há {int(age // 60)} min."
+            created += event_service.enqueue_for_runner(db, runner, "runner_offline", message)
+        if created:
+            db.commit()
+    except Exception:
+        # Nunca derruba o ciclo do watchdog por causa do aviso.
+        db.rollback()
+        logger.exception("Falha ao avisar máquinas offline")
+
+
 def _cycle(db, logger):
     _purge_runner_logs(db, logger)
     _purge_old_screenshots(db, logger)
+    _alert_offline_runners(db, logger)
 
     service = WatchdogService(db)
 

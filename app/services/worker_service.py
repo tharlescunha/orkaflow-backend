@@ -154,6 +154,26 @@ class WorkerService:
     def _runner_has_executing_task(self, runner_id: int) -> bool:
         return self.capacity.runner_has_executing_tasks(runner_id)
 
+    SCREEN_FROZEN_ALERT_SECONDS = 600
+
+    def _alert_if_screen_frozen(self, runner, now) -> None:
+        """Tela parada há 10 min ou mais: um aviso (regras de evento "Tela da máquina parada") por ocorrência.
+
+        Nunca atrapalha o envio do print. Máquina em manutenção ou desabilitada não avisa.
+        """
+        try:
+            if not runner.enabled or runner_in_maintenance(runner):
+                return
+            frozen = screen_watch.claim_alert(runner.id, now, self.SCREEN_FROZEN_ALERT_SECONDS)
+            if frozen is None:
+                return
+            message = f"{runner.label or runner.name}: tela parada há {frozen // 60} min (a máquina pode estar travada)."
+            event_service.enqueue_for_runner(self.db, runner, "screen_frozen", message)
+            self.db.commit()
+        except Exception:  # noqa: BLE001
+            self.db.rollback()
+            logger.exception("Falha ao avisar tela parada da máquina %s", getattr(runner, "id", None))
+
     def upload_runner_screenshot(self, payload) -> WorkerScreenshotUploadResponse:
         runner = self._authenticate_runner(payload.uuid, payload.token)
 
@@ -173,6 +193,7 @@ class WorkerService:
         self.db.add(runner)
         self.db.commit()
         self.db.refresh(runner)
+        self._alert_if_screen_frozen(runner, now)
 
         return WorkerScreenshotUploadResponse(
             message="Screenshot do runner atualizado com sucesso.",

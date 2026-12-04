@@ -22,12 +22,31 @@ class ScreenWatch:
         self._lock = threading.Lock()
         # runner_id -> (resumo da imagem, quando o resumo mudou pela última vez, quando foi visto pela última vez)
         self._state: dict[int, tuple[str, datetime, datetime]] = {}
+        # Máquinas que já geraram aviso nesta ocorrência de tela parada (volta a avisar só depois que a tela mexer).
+        self._alerted: set[int] = set()
 
     def observe(self, runner_id: int, digest: str, now: datetime) -> None:
         with self._lock:
             previous = self._state.get(runner_id)
-            changed_at = now if previous is None or previous[0] != digest else previous[1]
+            changed = previous is None or previous[0] != digest
+            changed_at = now if changed else previous[1]
             self._state[runner_id] = (digest, changed_at, now)
+            if changed:
+                self._alerted.discard(runner_id)
+
+    def claim_alert(self, runner_id: int, now: datetime, threshold_seconds: int) -> int | None:
+        """Devolve há quantos segundos a tela está parada se passou do limite e ainda não avisou; senão None.
+
+        Chamar uma vez por print novo. Garante um aviso só por ocorrência de tela parada.
+        """
+        frozen = self.frozen_seconds(runner_id, now)
+        if frozen is None or frozen < threshold_seconds:
+            return None
+        with self._lock:
+            if runner_id in self._alerted:
+                return None
+            self._alerted.add(runner_id)
+        return frozen
 
     def frozen_seconds(self, runner_id: int, now: datetime) -> int | None:
         """Há quantos segundos o print não muda; None quando não há amostra recente (não dá para afirmar nada)."""
@@ -43,6 +62,7 @@ class ScreenWatch:
     def forget(self, runner_id: int) -> None:
         with self._lock:
             self._state.pop(runner_id, None)
+            self._alerted.discard(runner_id)
 
 
 screen_watch = ScreenWatch()
