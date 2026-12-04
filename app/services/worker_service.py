@@ -1,5 +1,6 @@
 import base64
 import binascii
+import hashlib
 import json
 import logging
 from datetime import UTC, datetime, timedelta
@@ -60,6 +61,7 @@ from app.services.capacity_service import (
 )
 from app.services.lock_service import LockService
 from app.services.queue_reasons import describe_wait_reason, set_waiting_reason
+from app.services.screen_watch import screen_watch
 from app.services.task_events import add_task_error, add_task_log
 from app.services.task_rules import (
     runner_in_maintenance,
@@ -161,6 +163,9 @@ class WorkerService:
             raise ValidationException("Imagem inválida. Envie uma imagem em base64 válido.")
 
         now = datetime.now(UTC)
+
+        # Tela congelada: o resumo da imagem que não muda por muito tempo (ver screen_watch).
+        screen_watch.observe(runner.id, hashlib.md5(image_bytes).hexdigest(), now)
 
         runner.last_screenshot_image = image_bytes
         runner.last_screenshot_at = now

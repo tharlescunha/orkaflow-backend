@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import ConflictException, NotFoundException, ValidationException
 from app.repositories.runner_repository import RunnerRepository
+from app.services.screen_watch import screen_watch
 from app.services.task_rules import MAX_CONCURRENCY_CAP, MIN_CONCURRENCY
 from app.schemas.runner import RunnerConfigUpdate, RunnerCreate, RunnerRead, RunnerUpdate
 from datetime import UTC, datetime
@@ -65,6 +66,8 @@ class RunnerService:
                 "last_screenshot_at": runner.last_screenshot_at,
                 # Pelo horário, para não carregar a imagem (deferred) em cada runner da lista.
                 "has_screenshot": runner.last_screenshot_at is not None,
+                # Segundos com o print igual (tela congelada); None quando não há print recente.
+                "screen_frozen_seconds": screen_watch.frozen_seconds(runner.id, datetime.now(UTC)),
                 "deleted_at": runner.deleted_at,
             }
         )

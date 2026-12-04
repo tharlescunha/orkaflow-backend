@@ -86,6 +86,8 @@ class RunnerRead(RunnerBase):
 
     last_screenshot_at: datetime | None = None
     has_screenshot: bool = False
+    # Há quantos segundos o print da máquina não muda (tela congelada). None = sem print recente.
+    screen_frozen_seconds: int | None = None
 
     deleted_at: datetime | None = None
 
