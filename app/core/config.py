@@ -42,8 +42,9 @@ class Settings(BaseSettings):
     # Auth
     jwt_secret_key: str = Field(alias="JWT_SECRET_KEY")
     # Chave própria das credenciais do cofre. Sem ela, usa a derivada do JWT_SECRET_KEY (comportamento de sempre).
-    # Com ela, o valor novo é gravado com esta chave e o antigo continua sendo lido pela chave derivada do JWT, então
-    # trocar o JWT_SECRET_KEY depois de um vazamento deixa de inutilizar o cofre.
+    # Com ela, o valor novo é gravado com esta chave e o antigo continua sendo lido pela chave derivada do JWT.
+    # Atenção: só os valores gravados DEPOIS dela ficam livres do JWT; trocar o JWT_SECRET_KEY ainda inutiliza os
+    # valores antigos até serem regravados (regrave as credenciais antes de trocar o JWT).
     credentials_encryption_key: str | None = Field(default=None, alias="CREDENTIALS_ENCRYPTION_KEY")
     # Dias de prints de erro guardados. 0 (padrão) = a limpeza automática em segundo plano fica desligada; a limpeza
     # manual (tela/rota de administrador e scripts/limpar_prints.py) funciona sempre.

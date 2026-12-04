@@ -66,8 +66,13 @@ class LoginThrottleTests(unittest.TestCase):
 
     def test_key_uses_forwarded_ip_and_lowercase_login(self):
         request = SimpleNamespace(headers={"x-forwarded-for": "10.1.1.1, 172.0.0.1"}, client=SimpleNamespace(host="9.9.9.9"))
-        self.assertEqual(client_ip(request), "10.1.1.1")
-        self.assertEqual(throttle_key(request, " Ana "), "10.1.1.1|ana")
+        # vale o ÚLTIMO item (o que o proxy acrescenta); o primeiro o cliente pode forjar
+        self.assertEqual(client_ip(request), "172.0.0.1")
+        self.assertEqual(throttle_key(request, " Ana "), "172.0.0.1|ana")
+        for header, expected in (("1.2.3.4:5678", "1.2.3.4"), ("[2001:db8::1]:443", "2001:db8::1"),
+                                 ("2001:db8::1", "2001:db8::1"), ("6.6.6.6, 1.2.3.4:99", "1.2.3.4")):
+            req = SimpleNamespace(headers={"x-forwarded-for": header}, client=SimpleNamespace(host="9.9.9.9"))
+            self.assertEqual(client_ip(req), expected)
         no_header = SimpleNamespace(headers={}, client=SimpleNamespace(host="9.9.9.9"))
         self.assertEqual(client_ip(no_header), "9.9.9.9")
 

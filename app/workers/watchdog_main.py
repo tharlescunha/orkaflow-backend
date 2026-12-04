@@ -35,7 +35,7 @@ def _purge_runner_logs(db, logger):
 # Limpeza dos prints de erro antigos (peso no banco): de hora em hora, em lotes pequenos, e só se ligada por
 # MAINTENANCE_SCREENSHOT_RETENTION_DAYS > 0 (o padrão é 0 = desligada).
 SCREENSHOT_PURGE_INTERVAL_SECONDS = 3600
-SCREENSHOT_PURGE_MAX_BATCHES = 5
+SCREENSHOT_PURGE_MAX_BATCHES = 20
 _last_screenshot_purge = 0.0
 
 
@@ -62,6 +62,8 @@ def _purge_old_screenshots(db, logger):
 
 # Aviso de máquina offline (regras de evento "Máquina offline"): uma vez por ocorrência, depois de 5 minutos sem sinal.
 RUNNER_OFFLINE_ALERT_AFTER_SECONDS = 300
+# Máquina fora há mais que isso já é caso conhecido: não avisa de novo (evita repetir a cada reinício do watchdog).
+RUNNER_OFFLINE_ALERT_MAX_SECONDS = 6 * 3600
 _offline_alerted: set[int] = set()
 
 
@@ -86,6 +88,9 @@ def _alert_offline_runners(db, logger):
                 _offline_alerted.discard(runner.id)  # voltou (ou não conta): o próximo apagão avisa de novo
                 continue
             if runner.id in _offline_alerted:
+                continue
+            if age > RUNNER_OFFLINE_ALERT_MAX_SECONDS:
+                _offline_alerted.add(runner.id)  # já estava fora antes de este processo subir: não reavisa
                 continue
             _offline_alerted.add(runner.id)
             message = f"{runner.label or runner.name}: sem sinal de vida há {int(age // 60)} min."

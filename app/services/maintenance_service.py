@@ -5,7 +5,7 @@ Cada erro de task guarda a imagem da tela em `task_errors.error_screenshot` (cen
 imagem não serve mais, mas o texto do erro, o traceback e a task continuam. Esta rotina coloca NULL só na imagem.
 
 Cuidados para não atrapalhar o orquestrador:
-- lotes pequenos (200 linhas), um commit por lote e uma pausa entre eles;
+- lotes pequenos (50 linhas), um commit por lote e uma pausa entre eles;
 - avança por id (varre a tabela uma vez só, sem recomeçar a cada lote);
 - limite de lotes por chamada, para a rotina nunca ficar segurando o banco;
 - desligada por padrão no processo de segundo plano (MAINTENANCE_SCREENSHOT_RETENTION_DAYS=0).
@@ -16,17 +16,17 @@ import logging
 import time
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.models.task_error import TaskError
 
 logger = logging.getLogger(__name__)
 
-BATCH_SIZE = 200
+BATCH_SIZE = 50
 DEFAULT_MAX_BATCHES = 10
 HARD_MAX_BATCHES = 50
-PAUSE_BETWEEN_BATCHES_SECONDS = 0.3
+PAUSE_BETWEEN_BATCHES_SECONDS = 1.0
 MIN_RETENTION_DAYS = 1
 
 
@@ -46,16 +46,18 @@ def preview_old_screenshots(db: Session, days: int, *, limit: int = 100000) -> d
     days = _validate_days(days)
     cutoff = _cutoff(days)
     # Conta no máximo `limit` para a pergunta nunca virar uma varredura longa.
-    ids = db.scalars(
+    limited = (
         select(TaskError.id)
         .where(TaskError.error_screenshot.is_not(None), TaskError.created_at < cutoff)
         .limit(limit + 1)
-    ).all()
+        .subquery()
+    )
+    total = int(db.scalar(select(func.count()).select_from(limited)) or 0)
     return {
         "retention_days": days,
         "cutoff": cutoff,
-        "prints_to_clear": min(len(ids), limit),
-        "more_than_limit": len(ids) > limit,
+        "prints_to_clear": min(total, limit),
+        "more_than_limit": total > limit,
     }
 
 

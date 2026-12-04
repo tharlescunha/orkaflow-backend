@@ -67,13 +67,25 @@ class LoginThrottle:
 login_throttle = LoginThrottle()
 
 
+def _strip_port(value: str) -> str:
+    """O Azure manda o IP com a porta ("1.2.3.4:5678" ou "[2001:db8::1]:443"); a porta muda a cada conexão."""
+    value = value.strip()
+    if value.startswith("["):
+        end = value.find("]")
+        return value[1:end] if end > 0 else value
+    if value.count(":") == 1:  # IPv4 com porta (IPv6 puro tem vários ":")
+        return value.split(":", 1)[0]
+    return value
+
+
 def client_ip(request) -> str:
-    """IP de quem chamou; atrás do Azure vale o primeiro do X-Forwarded-For."""
+    """IP de quem chamou. Atrás do Azure vale o ÚLTIMO item do X-Forwarded-For: é o que o proxy do Azure acrescenta; os
+    anteriores o próprio cliente pode escrever (e assim fugir do limite ou usar o IP de outra pessoa)."""
     forwarded = request.headers.get("x-forwarded-for") if getattr(request, "headers", None) else None
     if forwarded:
-        first = forwarded.split(",")[0].strip()
-        if first:
-            return first
+        parts = [p for p in (item.strip() for item in forwarded.split(",")) if p]
+        if parts:
+            return _strip_port(parts[-1])
     client = getattr(request, "client", None)
     return getattr(client, "host", None) or "desconhecido"
 

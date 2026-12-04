@@ -161,13 +161,13 @@ class FrozenScreenAlertTests(RunnerAlertBase):
     def test_one_alert_when_the_screen_stays_frozen_and_a_new_one_after_it_moves(self):
         self._rule("screen_frozen")
         self._upload(b"tela")
-        self._age(12)
+        self._age(17)
         # Mesmo conteúdo: o resumo da imagem enviada tem de ser o "igual" simulado; usa o digest real.
         import hashlib
 
-        digest = hashlib.md5(b"tela").hexdigest()
+        digest = hashlib.md5(b"tela", usedforsecurity=False).hexdigest()
         screen_watch.forget(self.runner.id)
-        screen_watch.observe(self.runner.id, digest, datetime.now(UTC) - timedelta(minutes=12))
+        screen_watch.observe(self.runner.id, digest, datetime.now(UTC) - timedelta(minutes=17))
 
         self._upload(b"tela")
         self.assertEqual(len(self._runs("screen_frozen")), 1)
@@ -175,8 +175,8 @@ class FrozenScreenAlertTests(RunnerAlertBase):
         self.assertEqual(len(self._runs("screen_frozen")), 1)  # não repete na mesma ocorrência
 
         self._upload(b"tela mexeu")
-        screen_watch.observe(self.runner.id, hashlib.md5(b"outra").hexdigest(), datetime.now(UTC) - timedelta(minutes=11))
-        screen_watch.observe(self.runner.id, hashlib.md5(b"tela mexeu").hexdigest(), datetime.now(UTC) - timedelta(minutes=11))
+        screen_watch.observe(self.runner.id, hashlib.md5(b"outra").hexdigest(), datetime.now(UTC) - timedelta(minutes=17))
+        screen_watch.observe(self.runner.id, hashlib.md5(b"tela mexeu").hexdigest(), datetime.now(UTC) - timedelta(minutes=17))
         self._upload(b"tela mexeu")
         self.assertEqual(len(self._runs("screen_frozen")), 2)
 

@@ -41,7 +41,7 @@ def clear_screenshots(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
-    """Limpa a imagem dos erros com mais de `days` dias (o texto do erro fica). Em lotes de 200, até `max_batches`."""
+    """Limpa a imagem dos erros com mais de `days` dias (o texto do erro fica). Em lotes de 50, até `max_batches`."""
     try:
         result = maintenance_service.clear_old_screenshots(db, days, max_batches=max_batches)
     except ValueError as exc:

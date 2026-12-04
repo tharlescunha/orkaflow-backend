@@ -154,14 +154,17 @@ class WorkerService:
     def _runner_has_executing_task(self, runner_id: int) -> bool:
         return self.capacity.runner_has_executing_tasks(runner_id)
 
-    SCREEN_FROZEN_ALERT_SECONDS = 600
+    SCREEN_FROZEN_ALERT_SECONDS = 900
 
     def _alert_if_screen_frozen(self, runner, now) -> None:
-        """Tela parada há 10 min ou mais: um aviso (regras de evento "Tela da máquina parada") por ocorrência.
+        """Tela parada há 15 min ou mais: um aviso (regras de evento "Tela da máquina parada") por ocorrência.
 
         Nunca atrapalha o envio do print. Máquina em manutenção ou desabilitada não avisa.
         """
         try:
+            # Barato primeiro: quase todo print chega com a tela mexendo e sai aqui, sem tocar no banco.
+            if (screen_watch.frozen_seconds(runner.id, now) or 0) < self.SCREEN_FROZEN_ALERT_SECONDS:
+                return
             if not runner.enabled or runner_in_maintenance(runner):
                 return
             frozen = screen_watch.claim_alert(runner.id, now, self.SCREEN_FROZEN_ALERT_SECONDS)
@@ -185,7 +188,7 @@ class WorkerService:
         now = datetime.now(UTC)
 
         # Tela congelada: o resumo da imagem que não muda por muito tempo (ver screen_watch).
-        screen_watch.observe(runner.id, hashlib.md5(image_bytes).hexdigest(), now)
+        screen_watch.observe(runner.id, hashlib.md5(image_bytes, usedforsecurity=False).hexdigest(), now)
 
         runner.last_screenshot_image = image_bytes
         runner.last_screenshot_at = now
@@ -1291,10 +1294,11 @@ class WorkerService:
             add_task_log(
                 self.db,
                 task.id,
-                "Robô avisou credencial inválida, mas a task não usa nenhuma credencial cadastrada "
+                "Robô avisou credencial inválida, mas não dá para apontar uma única credencial cadastrada nesta task "
+                "(nenhuma, ou mais de uma) "
                 f"({payload.sistema or 'sistema não informado'}: {payload.mensagem or payload.motivo}). "
                 + (
-                    f"Agendamentos pausados: {paused}. Confira a senha nas Variáveis da automação e reative o agendamento."
+                    f"Agendamentos pausados: {paused}. Confira a senha (Variáveis da automação ou credencial) e reative o agendamento."
                     if paused
                     else "Nenhum agendamento foi pausado."
                 ),

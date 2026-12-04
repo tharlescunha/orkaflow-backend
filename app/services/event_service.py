@@ -42,7 +42,7 @@ TRIGGERS: list[tuple[str, str, str]] = [
     ("result_contains", "Retorno contém", "O resultado do robô (arquivo de resultado) tem a chave informada, opcionalmente com o valor esperado."),
     ("exit_code", "Código de saída igual a", "O robô terminou com o código de saída informado."),
     ("runner_offline", "Máquina offline", "Uma máquina habilitada ficou sem sinal de vida por mais de 5 minutos (fora de manutenção). Só vale com escopo 'qualquer'."),
-    ("screen_frozen", "Tela da máquina parada", "O print da máquina ficou igual por 10 minutos ou mais: a tela e o robô podem ter travado. Só vale com escopo 'qualquer'."),
+    ("screen_frozen", "Tela da máquina parada", "O print da máquina ficou igual por 15 minutos ou mais: a tela e o robô podem ter travado. Só vale com escopo 'qualquer'."),
 ]
 TRIGGER_LABELS = {t: label for t, label, _ in TRIGGERS}
 # Gatilhos de máquina (não têm task nem automação): só funcionam com a regra no escopo "qualquer".

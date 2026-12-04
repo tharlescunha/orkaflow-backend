@@ -1344,7 +1344,7 @@ GUIDE.update({
         "summary": "Limpa os prints de erro antigos",
         "description": (
             "Só administrador. Coloca NULL na imagem dos erros com mais de `days` dias (padrão 3); o texto do erro, o "
-            "traceback e a task continuam. Em lotes de 200, no máximo `max_batches` por chamada (padrão 10, até 50), "
+            "traceback e a task continuam. Em lotes de 50, no máximo `max_batches` por chamada (padrão 10, até 50), "
             "com pausa entre eles; `finished=false` diz que ainda sobrou e basta chamar de novo. Fica na auditoria. "
             "A limpeza automática em segundo plano é separada e vem desligada (`MAINTENANCE_SCREENSHOT_RETENTION_DAYS`). "
             + _BEARER

@@ -38,6 +38,7 @@ DEFAULT_PERMISSIONS: list[dict[str, str | None]] = [
     {"module": "credentials", "action": "view", "description": "Visualizar credenciais"},
     {"module": "credentials", "action": "create", "description": "Criar credenciais"},
     {"module": "credentials", "action": "edit", "description": "Editar credenciais"},
+    {"module": "credentials", "action": "reveal", "description": "Revelar o valor de credenciais (fica na auditoria)"},
     {"module": "audit", "action": "view", "description": "Visualizar auditoria"},
 ]
 
