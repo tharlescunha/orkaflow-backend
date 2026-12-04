@@ -1331,6 +1331,31 @@ GUIDE.update({
         ),
         "example_response": {**_AUTOMATION_EXAMPLE, "active": False},
     },
+    "GET /api/v1/automations/{automation_id}/diagnosis": {
+        "summary": "Diagnóstico: por que a automação não rodou",
+        "description": (
+            "Só leitura. Responde \"por que não rodou?\" juntando: automação, bot e versão; máquinas vinculadas (ativas, "
+            "fora de manutenção e com sinal de vida); credencial bloqueada; agendamento (ativo, pausado, última "
+            "execução pulada); fila (task esperando, rodando ou com parada pendente); e a última execução real (sem "
+            "contar as de teste, com o número de falhas seguidas).\n\n"
+            "`verdict` é a conclusão (`level`: `ok`, `info`, `warn` ou `fail`, com `title` e `detail`) e `checks` traz "
+            "cada verificação com `status` `ok`, `info`, `warn` ou `fail`. " + _BEARER
+        ),
+        "example_response": {
+            "automation_id": 12,
+            "automation_name": "Estoque PO",
+            "generated_at": "2026-12-04T14:00:00Z",
+            "verdict": {
+                "level": "fail",
+                "title": "Não há máquina disponível",
+                "detail": "Nenhuma máquina vinculada pode rodar agora. RPA 14: em manutenção.",
+            },
+            "checks": [
+                {"key": "automacao", "label": "Automação e bot", "status": "ok", "detail": "Ativos. Versão em uso: 1.4.2."},
+                {"key": "maquinas", "label": "Máquinas", "status": "fail", "detail": "Nenhuma máquina vinculada pode rodar agora. RPA 14: em manutenção."},
+            ],
+        },
+    },
     "GET /api/v1/automations/{automation_id}/runners": {
         "summary": "Lista as máquinas vinculadas à automação",
         "description": (

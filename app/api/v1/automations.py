@@ -2,6 +2,8 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.schemas.automation_diagnosis import AutomationDiagnosisRead
+from app.services.automation_diagnosis_service import AutomationDiagnosisService
 from app.schemas.automation import (
     AutomationCreate,
     AutomationExclusiveGroupCreate,
@@ -111,6 +113,12 @@ def activate_automation(automation_id: int, db: Session = Depends(get_db)):
 @router.post("/{automation_id}/deactivate", response_model=AutomationResponse)
 def deactivate_automation(automation_id: int, db: Session = Depends(get_db)):
     return AutomationService.deactivate(db, automation_id)
+
+
+@router.get("/{automation_id}/diagnosis", response_model=AutomationDiagnosisRead)
+def diagnose_automation(automation_id: int, db: Session = Depends(get_db)):
+    """"Por que não rodou?": máquinas, credencial, agendamento, fila e última execução num só lugar (só leitura)."""
+    return AutomationDiagnosisService(db).diagnose(automation_id)
 
 
 @router.get(
