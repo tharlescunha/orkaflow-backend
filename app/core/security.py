@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
+import hmac
 import secrets
 from typing import Any
 import base64
@@ -11,7 +12,7 @@ from passlib.context import CryptContext
 
 from app.core.config import settings
 
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
@@ -86,12 +87,23 @@ def get_runner_token_hash(token: str) -> str:
 def verify_runner_token(token: str, token_hash: str | None) -> bool:
     if not token_hash:
         return False
-    return get_runner_token_hash(token) == token_hash
+    return hmac.compare_digest(get_runner_token_hash(token).encode("utf-8"), str(token_hash).encode("utf-8"))
 
-def _get_credential_cipher() -> Fernet:
-    raw_key = settings.jwt_secret_key.encode("utf-8")
-    key = base64.urlsafe_b64encode(sha256(raw_key).digest())
+def _fernet_from_secret(secret: str) -> Fernet:
+    key = base64.urlsafe_b64encode(sha256(secret.encode("utf-8")).digest())
     return Fernet(key)
+
+
+def _get_credential_cipher() -> MultiFernet:
+    """Cifra com a chave própria do cofre (se configurada) e lê também com a derivada do JWT (valores antigos).
+
+    Sem CREDENTIALS_ENCRYPTION_KEY as duas são a mesma chave: nada muda em relação ao que já está gravado.
+    """
+    legacy = _fernet_from_secret(settings.jwt_secret_key)
+    own_secret = (settings.credentials_encryption_key or "").strip()
+    if not own_secret:
+        return MultiFernet([legacy])
+    return MultiFernet([_fernet_from_secret(own_secret), legacy])
 
 
 def encrypt_credential_value(value: str) -> str:

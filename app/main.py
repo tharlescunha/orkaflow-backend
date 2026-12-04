@@ -85,7 +85,7 @@ def seed_default_permissions() -> None:
 # Endpoints de alta frequência (workers/health): sem linha por request em INFO;
 # só DEBUG em sucesso e WARNING/ERROR para status >= 400.
 _HIGH_FREQUENCY_RE = re.compile(
-    r"/(health|worker/heartbeat|worker/tasks/next|worker/screenshot|worker/tasks/[^/]+/logs"
+    r"/(health|worker/heartbeat|worker/tasks/next|worker/screenshot|worker/tasks/[^/]+/logs(/batch)?"
     r"|worker/runner-logs|runner-logs)/?$"
 )
 
@@ -102,6 +102,12 @@ async def log_requests(request: Request, call_next):
         raise
     elapsed_ms = (time.perf_counter() - started) * 1000
     msg = f"HTTP {request.method} {path} -> {response.status_code} ({elapsed_ms:.0f}ms)"
+
+    # Cabeçalhos de segurança que não mudam o comportamento da API (JSON): sem adivinhar o tipo do conteúdo e sem
+    # mandar a URL de origem. (Sem X-Frame-Options/HSTS de propósito: a tela do Database Status é embutida e o HTTPS é
+    # imposto pelo Azure.)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
 
     if response.status_code >= 500:
         logger.error(msg)

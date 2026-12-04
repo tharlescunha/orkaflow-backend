@@ -28,6 +28,11 @@ class UnauthorizedException(OrkaFlowException):
         super().__init__(status.HTTP_401_UNAUTHORIZED, detail)
 
 
+class TooManyRequestsException(OrkaFlowException):
+    def __init__(self, detail: str = "Muitas tentativas. Aguarde um pouco e tente de novo."):
+        super().__init__(status.HTTP_429_TOO_MANY_REQUESTS, detail)
+
+
 class ForbiddenException(OrkaFlowException):
     def __init__(self, detail: str = "Acesso negado."):
         super().__init__(status.HTTP_403_FORBIDDEN, detail)

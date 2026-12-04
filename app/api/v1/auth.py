@@ -1,8 +1,10 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.core.database import get_db
+from app.core.exceptions import UnauthorizedException
+from app.core.login_throttle import login_throttle, throttle_key
 from app.schemas.auth import (
     AuthConfigRead,
     LoginRequest,
@@ -21,10 +23,19 @@ router = APIRouter(prefix="/auth", tags=["Auth"])
 @router.post("/login", response_model=TokenResponse)
 def login(
     payload: LoginRequest,
+    request: Request,
     db: Session = Depends(get_db),
 ):
+    key = throttle_key(request, payload.login)
+    login_throttle.check(key)  # 429 depois de várias senhas erradas deste IP + login
     service = AuthService(db)
-    return service.login(payload.login, payload.password)
+    try:
+        result = service.login(payload.login, payload.password)
+    except UnauthorizedException:
+        login_throttle.register_failure(key)
+        raise
+    login_throttle.reset(key)
+    return result
 
 
 @router.get("/config", response_model=AuthConfigRead)
