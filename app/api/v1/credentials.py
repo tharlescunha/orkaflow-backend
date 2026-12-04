@@ -1,8 +1,10 @@
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_permission
 from app.core.database import get_db
+from app.core.login_throttle import client_ip
+from app.services.audit_log_service import record_safely
 from app.models.user import User
 from app.schemas.credential import (
     BlockedCredentialRead,
@@ -143,7 +145,21 @@ def delete_credential_item(
 def reveal_credential_item_secret(
     credential_id: int,
     item_id: int,
+    request: Request,
     db: Session = Depends(get_db),
+    # Revelar segredo é uma permissão própria (credentials:reveal); administrador continua podendo.
+    current_user: User = Depends(require_permission("credentials", "reveal")),
 ):
     service = CredentialService(db)
-    return service.reveal_item_secret(credential_id, item_id)
+    secret = service.reveal_item_secret(credential_id, item_id)
+    # Quem revelou, de onde e qual item (nunca o valor).
+    record_safely(
+        db,
+        entity_name="credential_item",
+        entity_id=item_id,
+        action="reveal",
+        actor_user_id=current_user.id,
+        description=f"Segredo revelado na credencial {credential_id}.",
+        metadata={"credential_id": credential_id, "ip": client_ip(request)},
+    )
+    return secret

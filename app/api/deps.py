@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import Depends
+from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session, selectinload
 
@@ -92,6 +92,22 @@ def _user_has_permission(user: User, module: str, action: str) -> bool:
             return True
 
     return False
+
+
+WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+def block_viewer_writes(request: Request, current_user: User = Depends(get_current_user)) -> User:
+    """Perfil "viewer" só lê: qualquer rota protegida que altera dados responde 403 para ele.
+
+    Antes bastava estar logado para apagar bot, parar task ou mexer em agendamento. Admin e operador seguem como antes.
+    """
+    role_value = getattr(current_user, "role", None)
+    if hasattr(role_value, "value"):
+        role_value = role_value.value
+    if request.method.upper() in WRITE_METHODS and str(role_value or "").lower() == "viewer":
+        raise ForbiddenException("Seu perfil é somente leitura: não pode alterar dados.")
+    return current_user
 
 
 def require_admin(current_user: User = Depends(get_current_user)) -> User:
