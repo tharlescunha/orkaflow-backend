@@ -73,6 +73,35 @@ class EnqueueForRunnerTests(RunnerAlertBase):
         self.assertEqual(svc.enqueue_for_runner(self.db, self.runner, "runner_offline", "x"), 0)
 
 
+class DeliveryTests(RunnerAlertBase):
+    """O aviso de máquina sai pelo mesmo caminho dos outros eventos (loop de notificações)."""
+
+    @classmethod
+    def setUpClass(cls):
+        from tests.test_events import _serve
+
+        cls.server = _serve()
+        cls.base = f"http://127.0.0.1:{cls.server.server_port}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+
+    def test_pending_runner_event_is_delivered_with_the_machine_name(self):
+        from tests.test_events import _Handler
+
+        _Handler.received.clear()
+        self._rule("screen_frozen", url=f"{self.base}/hook", headers={"Content-Type": "application/json"})
+        svc.enqueue_for_runner(self.db, self.runner, "screen_frozen", "SRVVM824: tela parada há 12 min.")
+        self.db.commit()
+        self.assertEqual(svc.process_pending(self.db), 1)
+        run = self._runs("screen_frozen")[0]
+        self.assertEqual(run.status, "success")
+        body = json.loads(_Handler.received[-1]["body"])
+        self.assertEqual(body["maquina"], "SRVVM824")
+        self.assertIn("tela parada", body["aviso"])
+
+
 class OfflineAlertTests(RunnerAlertBase):
     def _set_heartbeat(self, minutes_ago):
         self.runner.last_heartbeat = datetime.now(UTC) - timedelta(minutes=minutes_ago)
