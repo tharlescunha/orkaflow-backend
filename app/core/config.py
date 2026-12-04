@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     # Com ela, o valor novo é gravado com esta chave e o antigo continua sendo lido pela chave derivada do JWT, então
     # trocar o JWT_SECRET_KEY depois de um vazamento deixa de inutilizar o cofre.
     credentials_encryption_key: str | None = Field(default=None, alias="CREDENTIALS_ENCRYPTION_KEY")
+    # Dias de prints de erro guardados. 0 (padrão) = a limpeza automática em segundo plano fica desligada; a limpeza
+    # manual (tela/rota de administrador e scripts/limpar_prints.py) funciona sempre.
+    maintenance_screenshot_retention_days: int = Field(default=0, alias="MAINTENANCE_SCREENSHOT_RETENTION_DAYS", ge=0)
     jwt_algorithm: str = Field("HS256", alias="JWT_ALGORITHM")
     jwt_access_token_expire_minutes: int = Field(30, alias="JWT_ACCESS_TOKEN_EXPIRE_MINUTES")
     jwt_refresh_token_expire_days: int = Field(7, alias="JWT_REFRESH_TOKEN_EXPIRE_DAYS")

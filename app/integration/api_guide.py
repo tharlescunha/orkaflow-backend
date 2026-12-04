@@ -1331,6 +1331,26 @@ GUIDE.update({
         ),
         "example_response": {**_AUTOMATION_EXAMPLE, "active": False},
     },
+    "GET /api/v1/maintenance/screenshots/preview": {
+        "summary": "Prévia da limpeza de prints de erro antigos",
+        "description": (
+            "Só administrador. Conta quantos erros com mais de `days` dias (padrão 3) ainda guardam a imagem da tela e "
+            "seriam limpos. Não altera nada; o tamanho exato não é calculado porque exigiria ler as imagens e pesaria "
+            "no banco. " + _BEARER
+        ),
+        "example_response": {"retention_days": 3, "cutoff": "2026-12-01T14:00:00Z", "prints_to_clear": 1840, "more_than_limit": False},
+    },
+    "POST /api/v1/maintenance/screenshots/clear": {
+        "summary": "Limpa os prints de erro antigos",
+        "description": (
+            "Só administrador. Coloca NULL na imagem dos erros com mais de `days` dias (padrão 3); o texto do erro, o "
+            "traceback e a task continuam. Em lotes de 200, no máximo `max_batches` por chamada (padrão 10, até 50), "
+            "com pausa entre eles; `finished=false` diz que ainda sobrou e basta chamar de novo. Fica na auditoria. "
+            "A limpeza automática em segundo plano é separada e vem desligada (`MAINTENANCE_SCREENSHOT_RETENTION_DAYS`). "
+            + _BEARER
+        ),
+        "example_response": {"retention_days": 3, "cutoff": "2026-12-01T14:00:00Z", "cleared": 2000, "batches": 10, "finished": False},
+    },
     "GET /api/v1/automations/{automation_id}/diagnosis": {
         "summary": "Diagnóstico: por que a automação não rodou",
         "description": (

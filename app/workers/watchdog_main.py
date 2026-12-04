@@ -32,8 +32,37 @@ def _purge_runner_logs(db, logger):
         logger.exception("Falha ao limpar runner_log_lines expiradas")
 
 
+# Limpeza dos prints de erro antigos (peso no banco): de hora em hora, em lotes pequenos, e só se ligada por
+# MAINTENANCE_SCREENSHOT_RETENTION_DAYS > 0 (o padrão é 0 = desligada).
+SCREENSHOT_PURGE_INTERVAL_SECONDS = 3600
+SCREENSHOT_PURGE_MAX_BATCHES = 5
+_last_screenshot_purge = 0.0
+
+
+def _purge_old_screenshots(db, logger):
+    global _last_screenshot_purge
+    from app.core.config import settings
+
+    days = int(getattr(settings, "maintenance_screenshot_retention_days", 0) or 0)
+    if days <= 0:
+        return
+    now = time.monotonic()
+    if now - _last_screenshot_purge < SCREENSHOT_PURGE_INTERVAL_SECONDS:
+        return
+    _last_screenshot_purge = now
+    try:
+        from app.services import maintenance_service
+
+        maintenance_service.clear_old_screenshots(db, days, max_batches=SCREENSHOT_PURGE_MAX_BATCHES)
+    except Exception:
+        # Nunca derruba o ciclo do watchdog por causa da limpeza.
+        db.rollback()
+        logger.exception("Falha ao limpar prints de erro antigos")
+
+
 def _cycle(db, logger):
     _purge_runner_logs(db, logger)
+    _purge_old_screenshots(db, logger)
 
     service = WatchdogService(db)
 

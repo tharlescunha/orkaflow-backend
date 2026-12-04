@@ -22,6 +22,7 @@ from app.api.v1.access_releases import router as access_releases_router
 from app.api.v1.releases import public_router as releases_public_router
 from app.api.v1.releases import router as releases_router
 from app.api.v1.dashboard import router as dashboard_router
+from app.api.v1.maintenance import router as maintenance_router
 
 from app.api.v1.worker_registration import router as worker_registration_router
 from app.api.v1.worker_auth import router as worker_auth_router
@@ -84,6 +85,7 @@ protected_router.include_router(credentials_router)
 protected_router.include_router(access_releases_router)
 protected_router.include_router(releases_router)
 protected_router.include_router(dashboard_router)
+protected_router.include_router(maintenance_router)
 protected_router.include_router(permissions_router)
 protected_router.include_router(notifications_router)
 protected_router.include_router(events_router)
