@@ -232,7 +232,7 @@ Ajustes de 06/12 e 07/12 que mudam textos acima: tela parada agora é 15 minutos
 - Já existia: o print da máquina é **uma** linha por máquina (sobrescrita, não cresce), só sai do banco quando alguém abre a tela (`deferred`), o worker só tira print com task ativa, e a limpeza de prints de erro antigos (retenção de 3 dias) está pronta e desligada.
 - Não feito, depende de decisão: (1) intervalo do print (10 s hoje): subir para 20 a 30 s deixa a tela ao vivo menos fresca; (2) "mais rápido só quando alguém abre a máquina" exige o backend avisar o worker (coluna nova ou memória compartilhada entre instâncias) e mudar o laço de prints do worker em todas as máquinas; (3) "fora do banco" (disco/armazenamento) exige armazenamento compartilhado entre instâncias da API. O ganho já obtido acima cobre o custo principal.
 
-## D4 — Worker acordar na hora (07/12/2026): não feito, de propósito
+## D4 — Worker acordar na hora (07/12/2026): primeira análise (substituída: feito depois como opt-in, ver a seção D4 mais abaixo)
 
 - Consulta longa (o backend segura o pedido do worker até aparecer task) tem custo real no desenho atual: as rotas são síncronas e cada pedido seguro ocupa uma thread do servidor **e** uma conexão do banco (a sessão do `get_db` fica aberta durante a espera). Com 38 máquinas isso consumiria o pool de conexões e as threads que o painel e os próprios workers usam: o risco é pior que o ganho (média de 5 s a menos na espera da primeira task).
 - Conexão contínua (WebSocket) exigiria infraestrutura nova no Azure e reescrever o laço de todos os workers.
@@ -268,7 +268,7 @@ Hoje a máquina (host) aceita **um** robô foreground por vez. Em Windows Server
 - Máquinas vistas: SRVVM824 (10.0.17763, rpa.kairos01) e SRVPMW01RPA14 (10.0.26100, rpaalz.crm02). Só vale onde a licença de RDP simultâneo existir.
 - **Não validado** em máquina com várias sessões. Testes: `tests/test_foreground_per_session.py` (backend, 5) e `tests/test_session_isolation.py` (worker, 8; nenhum encerra processo real). Suítes: backend 526 OK, worker 183 OK.
 
-## P6 — Fila de entrada de itens por automação (07/12/2026): pronta (API + Maestro 1.3.0); P5 não feito
+## P6 — Fila de entrada de itens por automação (07/12/2026): pronta (API + Maestro 1.3.0); o P5 foi feito depois (ver seção P5)
 
 **P6 (feito).** Alguém (API, MCP, script) coloca itens na fila da automação; ao iniciar, cada task reserva até 200 e o robô lê com `maestro.queue`; o resultado de cada item volta com o `maestro.item(ref, status)` que já existia (P1).
 - Tabela nova `queue_items` (migração `a6c8e0f2b4d6`, depois da `f5b7c9d1e3a4`; rodar junto do deploy do backend). Situações: `pending`, `processing`, `success`, `business_error`, `system_error`, `canceled`.
@@ -279,7 +279,7 @@ Hoje a máquina (host) aceita **um** robô foreground por vez. Em Windows Server
 - Fora desta entrega: importar Excel/CSV (hoje o cliente converte para JSON), tela no painel, e reserva por tamanho de lote por automação. Nada disso foi validado com um robô real: testar numa automação de teste antes de publicar o worker.
 - Testes: `tests/test_queue.py` (backend, 12, inclui compilação para SQL Server) e `tests/test_queue_items.py` (worker, 5). Suítes: backend 538 OK, worker 188 OK.
 
-**P5 (não feito, de propósito).** Ler e-mail do Outlook ou arquivo do SharePoint exige permissão de **aplicativo** no Microsoft Graph (por exemplo `Mail.Read` e `Sites.Read.All` ou `Files.Read.All`) com consentimento de administrador, e um segredo ou certificado do aplicativo guardado no servidor. O login Microsoft que temos (SSO) é só de usuário e não dá isso. Sem a TI liberar e sem uma caixa de teste, não há como construir nem testar com segurança. Quando a TI entregar: (1) aplicativo com a permissão mínima, restrita à caixa ou ao site necessário; (2) segredo no ambiente do servidor; (3) um verificador em segundo plano que, ao achar mensagem/arquivo novo, chama o mesmo `enqueue` do P6 e cria a task. O P6 já é a metade de dentro desse caminho.
+**P5 (análise de 07/12; feito em 08/12 no desenho de permissão de aplicativo, ver seção P5).** Ler e-mail do Outlook ou arquivo do SharePoint exige permissão de **aplicativo** no Microsoft Graph (por exemplo `Mail.Read` e `Sites.Read.All` ou `Files.Read.All`) com consentimento de administrador, e um segredo ou certificado do aplicativo guardado no servidor. O login Microsoft que temos (SSO) é só de usuário e não dá isso. Sem a TI liberar e sem uma caixa de teste, não há como construir nem testar com segurança. Quando a TI entregar: (1) aplicativo com a permissão mínima, restrita à caixa ou ao site necessário; (2) segredo no ambiente do servidor; (3) um verificador em segundo plano que, ao achar mensagem/arquivo novo, chama o mesmo `enqueue` do P6 e cria a task. O P6 já é a metade de dentro desse caminho.
 
 ## S3 — Token da máquina protegido no `runner.json` (07/12/2026): pronto, desligado por padrão
 
