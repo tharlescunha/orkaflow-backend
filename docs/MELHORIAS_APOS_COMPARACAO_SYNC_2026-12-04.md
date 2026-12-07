@@ -296,3 +296,16 @@ Hoje a máquina (host) aceita **um** robô foreground por vez. Em Windows Server
 - Rota `/automations/:id/queue`, aberta pelo botão **Fila de entrada** no cabeçalho da automação. Mostra a contagem por situação (filtros), a tabela de itens (situação, referência, dados, execução ligada, tentativas, mensagem) com **Retirar** (pendente) e **Recolocar** (erro ou cancelado), e atualiza sozinha a cada 10 s.
 - **Adicionar itens:** colar uma referência por linha, CSV com cabeçalho (coluna `ref`, ou a primeira; as outras viram os dados do item; separador `;` ou `,`), ou JSON (`[{"ref": "...", "payload": {...}}]`); também carrega arquivo CSV/JSON/TXT de até 5 MB. Envia em blocos de 1000 (limite do backend); mostra quantos entraram e quantos foram ignorados por já estarem pendentes. Excel (`.xlsx`) não é lido: salvar como CSV.
 - Código: `src/pages/automations/automation-queue-page.tsx`, `src/lib/queue-input.ts` (leitor), `src/services/api/queue.ts`. Tipos e lint limpos; o leitor foi executado com casos de linha, CSV (com aspas), JSON e erros. **Não foi aberta no navegador contra a API** (sem backend de desenvolvimento pronto): conferir a tela na primeira vez que o backend com a fila estiver no ar.
+
+## D1 — Medição de antes (07/12/2026): linha de base registrada; a medição de depois fica para após a publicação
+
+O envio de logs em lote já está no código (backend e worker, commitados). Falta só provar o ganho, e isso só dá depois de publicar. Linha de base de hoje (produção, worker ainda no envio linha a linha), lida de `GET /tasks` (`execution_duration_seconds`) e do texto "Duração" que o próprio robô grava:
+
+| Automação | Trabalho real do robô | Task inteira (início a fim) | Execuções |
+|---|---|---|---|
+| Insumos – vigia da fila (49) | 0,2 a 2,0 s | 21 a 24 s (média 21,8 s) | 5 |
+| Insumos – busca no Salesforce (44) | 2,0 a 2,1 s | 21 a 24 s (média 22,3 s) | 3 |
+
+Ou seja, cerca de **19 a 22 s por execução são fora do trabalho do robô**. Nos logs da task 88453 se vê o motivo: o robô terminou às 11:42:26, mas as linhas dele chegaram ao backend entre 11:42:33 e 11:42:55, uma a cada 2 a 3 s, e a task só fechou às 11:42:35. O worker manda cada linha numa chamada própria e o robô espera esse envio para fechar.
+
+**Como medir depois** (mesma conta, mesmas automações, dois dias de dados após o worker novo): para cada task, `execution_duration_seconds` menos o "Duração" do robô na `final_message`; comparar a média com 21,8 s e 22,3 s. Esperado: queda grande (a meta é a task ficar perto de 5 a 8 s para esses robôs curtos); se não cair, o gargalo é outro (clone/sincronização de bot, criação do ambiente) e o D1 sozinho não resolve. Publicar o backend **antes** do worker (o worker volta ao envio por linha se o backend for antigo). Máquina a máquina, SRVVM824 primeiro, e medir já nela.
