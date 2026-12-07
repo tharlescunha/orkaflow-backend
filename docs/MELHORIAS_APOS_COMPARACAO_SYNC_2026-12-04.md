@@ -391,3 +391,19 @@ Decisão de 08/12/2026: construir tudo agora, no desenho de **permissão de apli
 ## Decisão de 08/12/2026: token do painel continua no `localStorage`
 
 O login do painel segue guardando o token no `localStorage` (padrão da maioria das ferramentas). Mover para cookie `HttpOnly` fica fora do escopo por decisão do responsável; deixa de ser pendência do item S6. A proteção que vale manter: não usar `dangerouslySetInnerHTML` nem montar links com dados vindos do robô ou de e-mail sem validar o esquema (conferido nas telas novas pela revisão independente de 08/12).
+
+## Revisão independente de 08/12/2026 (testes de estresse e revisão de segurança)
+
+Foram rodados agentes independentes: um para quebrar o backend, um de estresse com várias máquinas simuladas, um para as telas e um revisor mais forte para segurança e lacunas do orquestrador. Os relatórios são opinião de modelo; cada achado foi conferido no código antes de corrigir.
+
+**Corrigido na 1ª rodada** (commits `ab0eacb`, worker `af9bac6`, front `96f9d20`): endereço do Git nunca vira opção do `git` (validação + `--`); credencial recusada para task encerrada (`CREDENTIALS_REQUIRE_TASK`, opt-in); varredura de itens presos na fila; troca de token só com pedido do painel e token atual (o antigo expira em 15 min); espera longa sem transação aberta; gatilhos (ref longa, paginação do SharePoint, reativar, sobra na fila).
+
+**Corrigido na 2ª rodada:**
+- Liberação de itens da fila por UPDATE guardado (`task_id` + `status='processing'`): duas liberações simultâneas nunca apagam a reserva de outra task.
+- Duas pessoas enfileirando o mesmo `ref` ao mesmo tempo: índice único filtrado `uq_queue_items_open_ref` (só itens `pending`/`processing`) e uma repetição do enfileiramento; **migração nova `d9f1a3c5e7b9`** (depois da `c8e0f2a4b6d8`). Se já houver pendente duplicado, a migração apaga só o mais novo; item em andamento nunca é apagado.
+- Troca de token (S10): criação simultânea da linha de estado não gera erro 500; `rotate` sem pedido não cria linha.
+- E-mail em rajada (mais de uma página no mesmo segundo): segue `@odata.nextLink` até 10 páginas.
+- Worker: se a resposta da troca de token se perder com o servidor já trocado, confirma na hora com o token novo e reabre.
+- Testes: `tests/test_rodada_onze_backend.py` (8) e 1 no worker. Backend 623 OK; worker 232 OK.
+
+**Pendentes do revisor (para decidir, nada alterado):** A3–A12 (lista de hosts/permissão `bots:publish`, máscara de segredos em prévias e `/tasks/{id}/parameters`, origem do código do worker e CI, renovação de token de login, limite de tentativas de login com `X-Forwarded-For`, cobertura de auditoria, mapa de permissões, escopo das rotas do worker, SSRF no Sync, transporte http/`python-jose`/`APP_DEBUG`) e F1–F12 de funcionalidade (destaque: alerta de SLA / "não rodou" e vencimento de credencial).

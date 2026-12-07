@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
 PAGE_SIZE = 50
 OPEN_BEFORE_START = (TaskStatus.WAITING, TaskStatus.SCHEDULED, TaskStatus.READY)
 SHAREPOINT_MAX_PAGES = 10
+MAIL_MAX_PAGES = 10  # até 500 e-mails por gatilho por ciclo
 REF_MAX = 200
 TEXT_MAX = 500
 
@@ -134,8 +135,15 @@ class InputTriggerService:
                 "$select": "id,subject,from,receivedDateTime,hasAttachments,webLink",
             },
         )
+        messages = list(body.get("value", []))
+        pages = 1
+        # Rajada (muitos e-mails no mesmo segundo) ou fila grande: segue as páginas em vez de travar na primeira.
+        while body.get("@odata.nextLink") and pages < MAIL_MAX_PAGES:
+            body = graph.get_url(body["@odata.nextLink"])
+            messages.extend(body.get("value", []))
+            pages += 1
         found = []
-        for msg in body.get("value", []):
+        for msg in messages:
             sender = ((msg.get("from") or {}).get("emailAddress") or {}).get("address", "")
             found.append(
                 {

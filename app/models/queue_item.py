@@ -4,7 +4,7 @@ Ciclo: pending -> processing (reservado por uma task) -> success | business_erro
 reporta com maestro.item) ou canceled (retirado da fila antes de ser pego). Task que cai sem reportar devolve o item
 para pending (até MAX_ATTEMPTS tentativas). Automação sem itens na fila segue exatamente como sempre.
 """
-from sqlalchemy import ForeignKey, Integer, String, Text
+from sqlalchemy import ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, BaseModelMixin, TimestampMixin
@@ -15,6 +15,17 @@ MAX_ATTEMPTS = 3
 
 class QueueItem(Base, BaseModelMixin, TimestampMixin):
     __tablename__ = "queue_items"
+    # Um mesmo ref não pode estar aberto (pendente ou em andamento) duas vezes na mesma automação, nem em corrida.
+    __table_args__ = (
+        Index(
+            "uq_queue_items_open_ref",
+            "automation_id",
+            "ref",
+            unique=True,
+            mssql_where=text("status IN ('pending','processing')"),
+            sqlite_where=text("status IN ('pending','processing')"),
+        ),
+    )
 
     automation_id: Mapped[int] = mapped_column(ForeignKey("automations.id", ondelete="CASCADE"), nullable=False, index=True)
     ref: Mapped[str] = mapped_column(String(200), nullable=False)

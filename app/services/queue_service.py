@@ -7,7 +7,8 @@ from __future__ import annotations
 import json
 import logging
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import NotFoundException, ValidationException
@@ -38,6 +39,14 @@ class QueueService:
 
     # ----- lado do painel / API -----
     def enqueue(self, automation_id: int, items: list) -> dict:
+        try:
+            return self._enqueue_once(automation_id, items)
+        except IntegrityError:
+            # Corrida: outro processo enfileirou o mesmo ref no meio. Relê o que já está aberto e refaz (sem duplicar).
+            self.db.rollback()
+            return self._enqueue_once(automation_id, items)
+
+    def _enqueue_once(self, automation_id: int, items: list) -> dict:
         self._automation(automation_id)
         if not items:
             raise ValidationException("Envie ao menos um item.")
@@ -251,13 +260,24 @@ class QueueService:
         """Task terminou: o que ficou 'processing' sem resultado. Sucesso sem relatar -> system_error (visível, dá para
         recolocar); falha/parada -> volta para a fila até MAX_ATTEMPTS."""
         try:
-            for row in self._processing_of(task_id):
-                if finished_ok:
-                    row.status, row.message = "system_error", "O robô terminou sem reportar este item."
-                elif row.attempts >= MAX_ATTEMPTS:
-                    row.status, row.message = "system_error", f"A task caiu {MAX_ATTEMPTS} vezes com este item."
-                else:
-                    row.status, row.task_id, row.message = "pending", None, "Devolvido à fila: a task terminou sem reportar."
+            # UPDATEs guardados por (task_id, status='processing'): duas liberações simultâneas (finish_task, varredura do
+            # watchdog, claim da próxima task) nunca apagam a reserva que outra task acabou de fazer.
+            mine = and_(QueueItem.task_id == task_id, QueueItem.status == "processing")
+            if finished_ok:
+                self.db.execute(
+                    update(QueueItem).where(mine).values(status="system_error", message="O robô terminou sem reportar este item.")
+                )
+            else:
+                self.db.execute(
+                    update(QueueItem)
+                    .where(mine, QueueItem.attempts >= MAX_ATTEMPTS)
+                    .values(status="system_error", message=f"A task caiu {MAX_ATTEMPTS} vezes com este item.")
+                )
+                self.db.execute(
+                    update(QueueItem)
+                    .where(mine, QueueItem.attempts < MAX_ATTEMPTS)
+                    .values(status="pending", task_id=None, message="Devolvido à fila: a task terminou sem reportar.")
+                )
             self.db.commit()
         except Exception:  # noqa: BLE001
             logger.exception("Fila: falha ao devolver itens da task #%s", task_id)

@@ -11,6 +11,7 @@ import logging
 from datetime import UTC, datetime
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import NotFoundException, ValidationException
@@ -32,9 +33,14 @@ class TokenRotationService:
     def _state(self, runner_id: int, create: bool = False) -> RunnerTokenState | None:
         state = self.db.execute(select(RunnerTokenState).where(RunnerTokenState.runner_id == runner_id)).scalar_one_or_none()
         if state is None and create:
-            state = RunnerTokenState(runner_id=runner_id)
-            self.db.add(state)
-            self.db.flush()
+            try:
+                with self.db.begin_nested():
+                    state = RunnerTokenState(runner_id=runner_id)
+                    self.db.add(state)
+                    self.db.flush()
+            except IntegrityError:
+                # Outro pedido criou a linha ao mesmo tempo: usa a dele.
+                state = self.db.execute(select(RunnerTokenState).where(RunnerTokenState.runner_id == runner_id)).scalar_one()
         return state
 
     # ----- painel -----
@@ -113,8 +119,8 @@ class TokenRotationService:
             raise ValidationException(f"O token novo precisa ter entre {MIN_NEW_TOKEN_LENGTH} e {MAX_NEW_TOKEN_LENGTH} caracteres.")
         if verify_runner_token(token, runner.token_hash):
             return {"ok": True, "already_rotated": True}  # repetição de uma troca que já aconteceu
-        state = self._state(runner.id, create=True)
-        if state.requested_at is None:
+        state = self._state(runner.id)
+        if state is None or state.requested_at is None:
             # Só troca quando o painel pediu: quem tem o token (ou o antigo) não expulsa o worker por conta própria.
             raise ValidationException("Não há pedido de troca de token para esta máquina.")
         state.previous_token_hash = runner.token_hash
