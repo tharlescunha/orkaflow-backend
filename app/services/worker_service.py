@@ -1494,6 +1494,8 @@ class WorkerService:
         runner = self._authenticate_runner(payload.uuid, payload.token)
         task = self.task_repository.get_by_id(task_id)
         self._validate_task_runner_ownership(task, runner)
+        if task.status not in (TaskStatus.READY, TaskStatus.RUNNING, TaskStatus.STOP_REQUESTED):
+            return {"task_id": task.id, "items": []}  # worker atrasado: task já encerrada não reserva nem gasta tentativas
         items = QueueService(self.db).claim_for_task(task, payload.limit)
         return {"task_id": task.id, "items": items}
 

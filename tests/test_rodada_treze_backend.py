@@ -125,3 +125,62 @@ class AlertWithoutRuleTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StressFixesTests(unittest.TestCase):
+    def setUp(self):
+        ops_alert_service.reset_memory()
+        self.fx = Fixture()
+        self.db = self.fx.db
+        self.runner = self.fx.runner()
+        self.auto, self.version = self.fx.automation(runners=(self.runner,))
+        self.svc = QueueService(self.db)
+
+    def test_varredura_espera_a_carencia_antes_de_devolver(self):
+        task = self.fx.task(self.auto, self.version, status=TaskStatus.RUNNING, runner=self.runner)
+        self.svc.enqueue(self.auto.id, _items("A"))
+        self.svc.claim_for_task(task)
+        task.status = TaskStatus.TIMEOUT
+        task.finished_at = datetime.now(UTC)
+        self.db.commit()
+        self.assertEqual(0, self.svc.release_all_orphans())  # acabou de terminar: o robô ainda pode reportar o item
+        task.finished_at = datetime.now(UTC) - timedelta(minutes=10)
+        self.db.commit()
+        self.assertEqual(1, self.svc.release_all_orphans())
+
+    def test_fila_alerta_nao_deixa_as_200_mais_antigas_travarem_as_outras(self):
+        self.db.add(EventRule(name="A", trigger_type="task_queue_wait", scope_type="all", url="http://x", body_template="{{erro}}", active=True))
+        old = datetime.now(UTC) - timedelta(hours=2)
+        ids = []
+        for _ in range(25):
+            t = self.fx.task(self.auto, self.version, status=TaskStatus.WAITING)
+            t.created_at = old
+            ids.append(t.id)
+        self.db.commit()
+        total = 0
+        for _ in range(4):
+            total += OpsAlertService(self.db).check_queue_waits()
+            self.db.commit()
+        self.assertEqual(25, total)  # 20 por ciclo: todas avisam, nenhuma fica para sempre de fora
+
+    def test_ciclo_que_falha_no_commit_nao_queima_o_aviso(self):
+        self.db.add(EventRule(name="A", trigger_type="task_queue_wait", scope_type="all", url="http://x", body_template="{{erro}}", active=True))
+        t = self.fx.task(self.auto, self.version, status=TaskStatus.WAITING)
+        t.created_at = datetime.now(UTC) - timedelta(hours=1)
+        self.db.commit()
+        self.assertEqual(1, OpsAlertService(self.db).check_queue_waits())
+        self.db.rollback()  # commit do ciclo falhou
+        ops_alert_service.forget_uncommitted()
+        self.assertEqual(1, OpsAlertService(self.db).check_queue_waits())
+
+    def test_throttle_cheio_nao_destrava_quem_esta_bloqueado(self):
+        from app.core import login_throttle as lt
+
+        th = lt.LoginThrottle()
+        for _ in range(th.max_failures):
+            th.register_failure("ip|alvo")
+        with mock.patch.object(lt, "MAX_KEYS", 50):
+            for i in range(200):
+                th.register_failure(f"ip|outro{i}")
+        with self.assertRaises(Exception):
+            th.check("ip|alvo")

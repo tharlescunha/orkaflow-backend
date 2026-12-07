@@ -231,6 +231,9 @@ def _ops_alerts(db, logger):
                 logger.info("alertas operacionais (%s): %s", name, created)
         except Exception:
             db.rollback()
+            from app.services import ops_alert_service
+
+            ops_alert_service.forget_uncommitted()
             logger.exception("Falha nos alertas operacionais (%s)", name)
 
 

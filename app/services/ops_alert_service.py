@@ -29,9 +29,20 @@ _overdue_seen: dict[int, str] | None = None  # None = primeira volta: só regist
 
 
 def reset_memory() -> None:
-    global _overdue_seen
+    global _overdue_seen, _overdue_before
     _queue_alerted.clear()
     _overdue_seen = None
+    _overdue_before = None
+
+
+_overdue_before: dict[int, str] | None = None
+
+
+def forget_uncommitted() -> None:
+    """O ciclo falhou antes do commit: o que foi marcado como avisado não chegou a ser gravado, então volta ao estado anterior."""
+    global _overdue_seen
+    _queue_alerted.clear()  # reavisa as da fila no próximo ciclo (sem duplicar o que já foi gravado: ele só reenvia estas)
+    _overdue_seen = _overdue_before
 
 
 class OpsAlertService:
@@ -45,13 +56,15 @@ class OpsAlertService:
             return 0
         now = now or datetime.now(UTC)
         limit = now - timedelta(minutes=minutes)
-        tasks = self.db.scalars(
-            select(Task)
-            .where(Task.status.in_([TaskStatus.WAITING, TaskStatus.READY]), Task.is_test == False)  # noqa: E712
-            .order_by(Task.id)
-            .limit(200)
-        ).all()
-        _queue_alerted.intersection_update({t.id for t in tasks})  # saiu da fila: o próximo travamento avisa de novo
+        waiting = [TaskStatus.WAITING, TaskStatus.READY]
+        waiting_ids = set(
+            self.db.scalars(select(Task.id).where(Task.status.in_(waiting), Task.is_test == False).limit(5000)).all()  # noqa: E712
+        )
+        _queue_alerted.intersection_update(waiting_ids)  # saiu da fila: o próximo travamento avisa de novo
+        query = select(Task).where(Task.status.in_(waiting), Task.is_test == False)  # noqa: E712
+        if _queue_alerted:
+            query = query.where(Task.id.notin_(list(_queue_alerted)))  # quem já avisou não ocupa vaga: sem inanição
+        tasks = self.db.scalars(query.order_by(Task.id).limit(200)).all()
         created = 0
         for task in tasks:
             if task.id in _queue_alerted or task.created_at is None or as_aware(task.created_at) > limit:
@@ -83,7 +96,8 @@ class OpsAlertService:
             for i in items
             if i.get("is_overdue") and i.get("health_status") == "warning" and i.get("schedule")
         }
-        previous, _overdue_seen = _overdue_seen, overdue
+        global _overdue_before
+        previous, _overdue_before, _overdue_seen = _overdue_seen, _overdue_seen, overdue
         if previous is None:
             return 0  # primeira volta depois de subir: o que já estava atrasado é caso conhecido
         by_id = {i["automation_id"]: i for i in items}

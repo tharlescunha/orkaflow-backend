@@ -54,8 +54,11 @@ class LoginThrottle:
         with self._lock:
             now = self._clock()
             if key not in self._failures and len(self._failures) >= MAX_KEYS:
-                # Proteção de memória: descarta a chave mais antiga.
-                self._failures.pop(next(iter(self._failures)), None)
+                # Proteção de memória: descarta a chave mais antiga que NÃO está bloqueada (encher o dicionário não destrava ninguém).
+                victim = next((k for k, v in self._failures.items() if len(v) < self.max_failures), None)
+                if victim is None:
+                    return
+                self._failures.pop(victim, None)
             self._failures.setdefault(key, deque()).append(now)
             self._recent(key, now)
 

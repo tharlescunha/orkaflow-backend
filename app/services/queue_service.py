@@ -6,8 +6,9 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import and_, func, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -24,6 +25,7 @@ PENDING_MAX_PER_AUTOMATION = 20000
 PAYLOAD_MAX_BYTES = 20_000
 CLAIM_MAX_PER_TASK = 200
 RESULT_STATUSES = ("success", "business_error", "system_error")
+SWEEP_GRACE_SECONDS = 300  # varredura só devolve itens de task encerrada há mais que isso
 FINAL_TASK_STATUSES = ("finished", "error", "timeout", "forced_stop", "canceled")
 
 
@@ -222,12 +224,15 @@ class QueueService:
         """Varredura geral (watchdog): itens 'processing' cuja task já terminou por qualquer caminho (parada pelo painel,
         timeout, queda). Devolve quantas tasks tiveram itens liberados. Nunca levanta."""
         try:
+            # Carência: o worker ainda pode mandar o resultado dos itens logo depois de a task ser encerrada (timeout/parada).
+            grace = datetime.now(UTC) - timedelta(seconds=SWEEP_GRACE_SECONDS)
             stuck = self.db.execute(
                 select(QueueItem.task_id)
                 .join(Task, Task.id == QueueItem.task_id)
                 .where(
                     QueueItem.status == "processing",
                     Task.status.in_([s for s in TaskStatus if s.value in FINAL_TASK_STATUSES]),
+                    or_(Task.finished_at.is_(None), Task.finished_at <= grace),
                 )
                 .distinct()
                 .limit(max_tasks)
