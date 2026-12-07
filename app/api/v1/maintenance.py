@@ -77,6 +77,56 @@ def purge_task_logs(
     return result
 
 
+class AttachmentsPreviewRead(OrkaBaseSchema):
+    retention_days: int
+    cutoff: datetime
+    attachments: int
+    megabytes: float
+
+
+class AttachmentsPurgeRead(OrkaBaseSchema):
+    retention_days: int
+    cutoff: datetime
+    deleted: int
+    megabytes: float
+    batches: int
+    finished: bool
+
+
+@router.get("/attachments/preview", response_model=AttachmentsPreviewRead)
+def preview_attachments(
+    days: int = Query(maintenance_service.MIN_LOG_RETENTION_DAYS, ge=1, le=3650), db: Session = Depends(get_db)
+):
+    """Quantos anexos de tasks terminadas há mais de `days` dias seriam apagados (e quantos MB). Só conta."""
+    try:
+        return maintenance_service.preview_old_attachments(db, days)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/attachments/purge", response_model=AttachmentsPurgeRead)
+def purge_attachments(
+    days: int = Query(maintenance_service.MIN_LOG_RETENTION_DAYS, ge=1, le=3650),
+    max_batches: int = Query(maintenance_service.DEFAULT_MAX_BATCHES, ge=1, le=maintenance_service.HARD_MAX_BATCHES),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    """Apaga os anexos de tasks terminadas há mais de `days` dias (mínimo 30). A task e os logs ficam. Não tem volta."""
+    try:
+        result = maintenance_service.purge_old_attachments(db, days, max_batches=max_batches)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    record_safely(
+        db,
+        entity_name="task_attachment",
+        action="purge_attachments",
+        actor_user_id=current_user.id,
+        description=f"Anexos de tasks com mais de {days} dias apagados: {result['deleted']} arquivos ({result['megabytes']} MB).",
+        metadata={"days": days, "deleted": result["deleted"], "megabytes": result["megabytes"], "finished": result["finished"]},
+    )
+    return result
+
+
 @router.get("/screenshots/preview", response_model=ScreenshotPreviewRead)
 def preview_screenshots(days: int = Query(3, ge=1, le=3650), db: Session = Depends(get_db)):
     """Quantos prints de erro com mais de `days` dias seriam limpos. Só conta; não altera nada."""

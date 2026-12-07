@@ -51,6 +51,8 @@ class Settings(BaseSettings):
     maintenance_screenshot_retention_days: int = Field(default=0, alias="MAINTENANCE_SCREENSHOT_RETENTION_DAYS", ge=0)
     # Dias de logs de task guardados (mínimo 30). 0 (padrão) = a limpeza automática fica desligada.
     maintenance_task_logs_retention_days: int = Field(default=0, alias="MAINTENANCE_TASK_LOGS_RETENTION_DAYS", ge=0)
+    # Dias de anexos de task (arquivos do maestro.attach) guardados (mínimo 30). 0 (padrão) = limpeza automática desligada.
+    maintenance_attachments_retention_days: int = Field(default=0, alias="MAINTENANCE_ATTACHMENTS_RETENTION_DAYS", ge=0)
     jwt_algorithm: str = Field("HS256", alias="JWT_ALGORITHM")
     jwt_access_token_expire_minutes: int = Field(30, alias="JWT_ACCESS_TOKEN_EXPIRE_MINUTES")
     jwt_refresh_token_expire_days: int = Field(7, alias="JWT_REFRESH_TOKEN_EXPIRE_DAYS")

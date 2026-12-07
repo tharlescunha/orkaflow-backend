@@ -309,3 +309,12 @@ O envio de logs em lote já está no código (backend e worker, commitados). Fal
 Ou seja, cerca de **19 a 22 s por execução são fora do trabalho do robô**. Nos logs da task 88453 se vê o motivo: o robô terminou às 11:42:26, mas as linhas dele chegaram ao backend entre 11:42:33 e 11:42:55, uma a cada 2 a 3 s, e a task só fechou às 11:42:35. O worker manda cada linha numa chamada própria e o robô espera esse envio para fechar.
 
 **Como medir depois** (mesma conta, mesmas automações, dois dias de dados após o worker novo): para cada task, `execution_duration_seconds` menos o "Duração" do robô na `final_message`; comparar a média com 21,8 s e 22,3 s. Esperado: queda grande (a meta é a task ficar perto de 5 a 8 s para esses robôs curtos); se não cair, o gargalo é outro (clone/sincronização de bot, criação do ambiente) e o D1 sozinho não resolve. Publicar o backend **antes** do worker (o worker volta ao envio por linha se o backend for antigo). Máquina a máquina, SRVVM824 primeiro, e medir já nela.
+
+## D3 (resto) — Retenção de anexos das tasks (07/12/2026): pronto, desligado por padrão
+
+Os logs de task já tinham limpeza (seção anterior). Faltavam os **anexos** (`task_attachments`: arquivos que o robô guarda com `maestro.attach`, até 5 MB cada, 10 por task, dentro do banco).
+- `GET /maintenance/attachments/preview?days=` (quantos arquivos e quantos MB seriam apagados; só conta) e `POST /maintenance/attachments/purge?days=&max_batches=` (só administrador, com auditoria). Mínimo de 30 dias. Apaga só o arquivo de tasks **terminadas** há mais que isso: a task, o erro e os logs ficam; task em andamento nunca é tocada. Não tem volta.
+- `scripts/limpar_anexos_antigos.py` (prévia por padrão; `--executar` apaga; `--lotes` até 50).
+- Rotina de segundo plano no watchdog, **desligada**: ligar com `MAINTENANCE_ATTACHMENTS_RETENTION_DAYS=60` (por exemplo) no processo dos workers. De hora em hora, no máximo 10 lotes de 20 arquivos, um commit por lote, com pausa; erro da rotina nunca derruba o ciclo do watchdog.
+- Sem migração. Testes: `tests/test_maintenance_attachments.py` (5, com compilação para SQL Server). Backend: 543 OK.
+- Antes de ligar a rotina em produção: rodar a prévia e confirmar com a área que ninguém precisa de planilhas/PDFs com mais de N dias (o anexo é o único lugar onde ficam).

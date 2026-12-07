@@ -1391,6 +1391,25 @@ GUIDE.update({
             "batches": 10, "finished": False,
         },
     },
+    "GET /api/v1/maintenance/attachments/preview": {
+        "summary": "Prévia da retenção de anexos de tasks antigas",
+        "description": (
+            "Só administrador. Conta quantos arquivos anexados por robôs (`maestro.attach`) em tasks terminadas há mais "
+            "de `days` dias (padrão e mínimo 30) seriam apagados e quantos MB. Não altera nada. " + _BEARER
+        ),
+        "example_response": {"retention_days": 60, "cutoff": "2026-10-08T14:00:00Z", "attachments": 120, "megabytes": 310.4},
+    },
+    "POST /api/v1/maintenance/attachments/purge": {
+        "summary": "Apaga os anexos de tasks antigas",
+        "description": (
+            "Só administrador. Apaga os arquivos anexados em tasks terminadas há mais de `days` dias (padrão e mínimo "
+            "30); a task, o erro e os logs continuam. NÃO TEM VOLTA. Anda 20 arquivos por lote, no máximo "
+            "`max_batches` por chamada (padrão 10, até 50); `finished=false` diz que ainda sobrou. Fica na auditoria. "
+            "A limpeza automática em segundo plano é separada e vem desligada (`MAINTENANCE_ATTACHMENTS_RETENTION_DAYS`). "
+            + _BEARER
+        ),
+        "example_response": {"retention_days": 60, "cutoff": "2026-10-08T14:00:00Z", "deleted": 120, "megabytes": 310.4, "batches": 6, "finished": True},
+    },
     "GET /api/v1/automations/{automation_id}/diagnosis": {
         "summary": "Diagnóstico: por que a automação não rodou",
         "description": (

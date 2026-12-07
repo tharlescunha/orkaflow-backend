@@ -88,6 +88,34 @@ def _purge_old_task_logs(db, logger):
         logger.exception("Falha ao limpar logs de tasks antigas")
 
 
+# Limpeza dos anexos de tasks antigas: de hora em hora, poucos lotes, e só se ligada por
+# MAINTENANCE_ATTACHMENTS_RETENTION_DAYS (mínimo 30; o padrão é 0 = desligada).
+ATTACHMENT_PURGE_INTERVAL_SECONDS = 3600
+ATTACHMENT_PURGE_MAX_BATCHES = 10
+_last_attachment_purge = 0.0
+
+
+def _purge_old_attachments(db, logger):
+    global _last_attachment_purge
+    from app.core.config import settings
+
+    days = int(getattr(settings, "maintenance_attachments_retention_days", 0) or 0)
+    if days <= 0:
+        return
+    now = time.monotonic()
+    if now - _last_attachment_purge < ATTACHMENT_PURGE_INTERVAL_SECONDS:
+        return
+    _last_attachment_purge = now
+    try:
+        from app.services import maintenance_service
+
+        maintenance_service.purge_old_attachments(db, days, max_batches=ATTACHMENT_PURGE_MAX_BATCHES)
+    except Exception:
+        # Nunca derruba o ciclo do watchdog por causa da limpeza.
+        db.rollback()
+        logger.exception("Falha ao limpar anexos de tasks antigas")
+
+
 # Aviso de máquina offline (regras de evento "Máquina offline"): uma vez por ocorrência, depois de 5 minutos sem sinal.
 RUNNER_OFFLINE_ALERT_AFTER_SECONDS = 300
 # Máquina fora há mais que isso já é caso conhecido: não avisa de novo (evita repetir a cada reinício do watchdog).
@@ -135,6 +163,7 @@ def _cycle(db, logger):
     _purge_runner_logs(db, logger)
     _purge_old_screenshots(db, logger)
     _purge_old_task_logs(db, logger)
+    _purge_old_attachments(db, logger)
     _alert_offline_runners(db, logger)
 
     service = WatchdogService(db)

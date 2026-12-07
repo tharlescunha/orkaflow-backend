@@ -305,3 +305,80 @@ def purge_old_task_logs(
         "batches": batches,
         "finished": finished,
     }
+
+
+# ------------------------------------------------------------------------- anexos antigos das tasks (D3)
+ATTACHMENTS_PER_BATCH = 20
+
+
+def preview_old_attachments(db: Session, days: int) -> dict:
+    """Quantos anexos (e quantos MB) de tasks terminadas há mais de `days` dias seriam apagados. Só conta."""
+    from app.models.task import Task
+    from app.models.task_attachment import TaskAttachment
+
+    days = _validate_log_days(days)
+    cutoff = _cutoff(days)
+    count, total_bytes = db.execute(
+        select(func.count(TaskAttachment.id), func.coalesce(func.sum(TaskAttachment.size_bytes), 0))
+        .join(Task, Task.id == TaskAttachment.task_id)
+        .where(Task.finished_at < cutoff)
+    ).one()
+    return {
+        "retention_days": days,
+        "cutoff": cutoff,
+        "attachments": int(count or 0),
+        "megabytes": round(int(total_bytes or 0) / (1024 * 1024), 1),
+    }
+
+
+def purge_old_attachments(
+    db: Session,
+    days: int,
+    *,
+    max_batches: int = DEFAULT_MAX_BATCHES,
+    pause_seconds: float = PAUSE_BETWEEN_BATCHES_SECONDS,
+) -> dict:
+    """Apaga os arquivos anexados por robôs em tasks terminadas há mais de `days` dias (mínimo 30). A task, o erro e os
+    logs ficam; só o arquivo sai. Lotes pequenos por id, um commit por lote, com pausa. Não tem volta."""
+    from sqlalchemy import delete
+
+    from app.models.task import Task
+    from app.models.task_attachment import TaskAttachment
+
+    days = _validate_log_days(days)
+    max_batches = max(1, min(int(max_batches), HARD_MAX_BATCHES))
+    cutoff = _cutoff(days)
+
+    deleted = 0
+    freed_bytes = 0
+    batches = 0
+    finished = False
+    while batches < max_batches:
+        rows = db.execute(
+            select(TaskAttachment.id, TaskAttachment.size_bytes)
+            .join(Task, Task.id == TaskAttachment.task_id)
+            .where(Task.finished_at < cutoff)
+            .order_by(TaskAttachment.id)
+            .limit(ATTACHMENTS_PER_BATCH)
+        ).all()
+        if not rows:
+            finished = True
+            break
+        db.execute(delete(TaskAttachment).where(TaskAttachment.id.in_([r[0] for r in rows])))
+        db.commit()
+        deleted += len(rows)
+        freed_bytes += sum(int(r[1] or 0) for r in rows)
+        batches += 1
+        if pause_seconds:
+            time.sleep(pause_seconds)
+
+    if deleted:
+        logger.info("Anexos de task apagados: %s (%.1f MB; mais velhos que %s dias, %s lote(s))", deleted, freed_bytes / 1048576, days, batches)
+    return {
+        "retention_days": days,
+        "cutoff": cutoff,
+        "deleted": deleted,
+        "megabytes": round(freed_bytes / (1024 * 1024), 1),
+        "batches": batches,
+        "finished": finished,
+    }
