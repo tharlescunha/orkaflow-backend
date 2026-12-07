@@ -387,3 +387,7 @@ Decisão de 08/12/2026: construir tudo agora, no desenho de **permissão de apli
 - Código: `app/models/input_trigger.py`, `app/services/graph_client.py`, `app/services/input_trigger_service.py`, `app/api/v1/input_triggers.py`, `app/workers/watchdog_main.py`; front: `automation-triggers-page.tsx` e `services/api/input-triggers.ts`. Testes: `tests/test_input_triggers.py` (13). Backend 583 OK; front: tipos e lint limpos (tela não aberta no navegador).
 
 **Evolução futura (opcional): conexão por usuário.** Em vez do aplicativo com acesso amplo, cada pessoa clicaria em "Conectar" e autorizaria só o que ela mesma vê (permissão delegada). Exige tela de login/consentimento e guardar o token de renovação de cada pessoa; o robô age como ela e a conexão cai se ela sair da empresa. Fica para quando alguém precisar.
+
+## Decisão de 08/12/2026: token do painel continua no `localStorage`
+
+O login do painel segue guardando o token no `localStorage` (padrão da maioria das ferramentas). Mover para cookie `HttpOnly` fica fora do escopo por decisão do responsável; deixa de ser pendência do item S6. A proteção que vale manter: não usar `dangerouslySetInnerHTML` nem montar links com dados vindos do robô ou de e-mail sem validar o esquema (conferido nas telas novas pela revisão independente de 08/12).
