@@ -243,3 +243,17 @@ Ajustes de 06/12 e 07/12 que mudam textos acima: tela parada agora é 15 minutos
 - Não cabe no modelo foreground: o robô com foco de tela (SAP GUI, Citrix, imagem) só enxerga a área de trabalho do usuário logado na máquina. Abrir o robô com outro usuário do Windows (`CreateProcessWithLogonW`) o joga numa sessão sem a tela interativa, e todos os robôs por imagem passam a falhar. Só seria viável para robôs em segundo plano, e exigiria criar o usuário, guardar a credencial dele em cada máquina e ajustar permissões de pasta e de Git/Python por máquina, testando numa máquina de cada vez.
 - "Ambiente mínimo": o ambiente do worker não carrega segredo (o token da máquina fica em arquivo de configuração, não em variável), então limpar variáveis não protege nada e arrisca tirar `PATH`, `USERPROFILE` e outras que os robôs usam.
 - A exposição real é outra: o robô roda como o mesmo usuário do worker e pode ler a pasta de configuração com o token da máquina. Isso se resolve junto com o S3 (token protegido e pasta restrita), testando numa máquina só.
+
+## S8 — Separar o banco do Regente do banco de negócio (07/12/2026): preparado, a troca é com o administrador do banco
+
+O que foi conferido no código: a aplicação **só mexe nas tabelas dos próprios modelos** (44 tabelas, mais `alembic_version`); nenhuma tabela de negócio (`tbl_*`) é lida ou gravada por ela. Logo, mudar para um banco próprio é só trocar a conexão (`DB_*` do ambiente) e copiar os dados. Não há mudança de código.
+
+Entregue agora (nada executa no banco): `scripts/sql_menor_privilegio.py` imprime o T-SQL do usuário de menor privilégio da aplicação (`SELECT/INSERT/UPDATE/DELETE` só nas tabelas do Regente, `SELECT` em `alembic_version`, `VIEW DATABASE STATE` para a tela de status; sem DDL, sem `db_owner`/`db_datareader`). Lista tirada dos modelos, nome de usuário validado. Testes: `tests/test_sql_menor_privilegio.py` (3).
+
+Roteiro da troca (a fazer fora do horário de uso, com o usuário avisado; **nada disso foi feito**):
+1. Criar o banco novo no mesmo servidor Azure SQL (ou outro) e dois usuários: o da aplicação (script acima) e um só de deploy para o Alembic.
+2. Rodar `alembic upgrade head` no banco novo com o usuário de deploy.
+3. Parar o orquestrador, copiar os dados das 44 tabelas (ordem de chaves estrangeiras; `INSERT ... SELECT` entre bancos do mesmo servidor ou BCP/Data Factory), conferir contagens tabela a tabela. Senhas do cofre continuam legíveis porque a chave de cifra é a mesma (`CREDENTIALS_ENCRYPTION_KEY`/`JWT_SECRET_KEY`).
+4. Trocar `DB_*` no Azure (e no Linux) para o banco novo e subir. O banco antigo fica intacto como volta: reverter é trocar a conexão de volta.
+5. Só depois de alguns dias estáveis, apagar as tabelas do Regente do banco de negócio.
+- Atenção: os pools do Azure e do Linux apontam para o mesmo banco hoje; trocar um sem o outro faz dois "Regentes" com dados diferentes. Trocar os dois juntos, com tudo parado.
