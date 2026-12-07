@@ -209,3 +209,9 @@ Ajustes de 06/12 e 07/12 que mudam textos acima: tela parada agora é 15 minutos
 - Compatível: robô sem `maestro.item`, worker antigo e backend antigo seguem como antes. Testes: backend 6 novos (suíte 500 OK), worker 8 novos (suíte 175 OK), build do front OK (tela não conferida no navegador).
 - Ordem ao publicar: backend com a migração, depois front; o worker pode ir depois (worker novo contra backend sem a rota só registra aviso).
 - Falta: expor `maestro.item` no guia "como fazer" do Maestro para quem cria robôs.
+
+## P3 — Versão fixa por agendamento (07/12/2026): não feito, por um motivo técnico
+
+- O que já existe e cobre o rollback: a versão fixada do bot ("Release", `bots.pinned_version_id`) vale para agendamentos, tasks manuais e gatilhos, e o worker sincroniza essa mesma versão.
+- Por que a fixação **por agendamento** não entra: cada máquina guarda **uma** versão de cada bot (o `bots_registry.json` tem um `bot_version_id` por bot, e `_resolve_bot_for_task` só acha o bot nessa versão). Se um agendamento fixasse uma versão diferente da instalada, a task sairia rotulada com a versão antiga mas executaria o código instalado, o que é pior que não ter o recurso.
+- O que seria preciso: o worker instalar várias versões do mesmo bot lado a lado (pasta por versão) e escolher pela versão da task. Mexe na instalação de todos os bots; só vale com teste numa máquina e se aparecer um caso real (dois agendamentos do mesmo bot com versões diferentes).
