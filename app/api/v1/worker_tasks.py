@@ -42,8 +42,13 @@ def get_next_task(payload: WorkerTaskNextRequest, db: Session = Depends(get_db))
     settings = get_settings()
     if not payload.wait_seconds or settings.long_poll_max_seconds <= 0:
         return service.get_next_task(payload)
+    def fetch():
+        result = service.get_next_task(payload)
+        db.commit()  # encerra a transacao: a conexao volta ao pool enquanto a requisicao espera
+        return result
+
     return next_with_wait(
-        lambda: service.get_next_task(payload),
+        fetch,
         payload.wait_seconds,
         settings.long_poll_max_seconds,
         settings.long_poll_max_waiters,

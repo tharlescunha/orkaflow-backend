@@ -75,6 +75,10 @@ class Settings(BaseSettings):
     graph_client_secret: str | None = Field(None, alias="GRAPH_CLIENT_SECRET")
     graph_poll_seconds: int = Field(60, alias="GRAPH_POLL_SECONDS")
 
+    # A2: exigir `task_id` ao resolver credencial. Desligado = aceita sem task (robôs antigos que chamam a rota direto) e só
+    # registra aviso. Ligar depois de conferir nos logs que ninguém mais cai nesse caminho.
+    credentials_require_task: bool = Field(False, alias="CREDENTIALS_REQUIRE_TASK")
+
     # S6: CSP frame-ancestors (origens do painel) e HSTS (só em resposta HTTPS). Desligado = nada muda.
     security_headers_strict: bool = Field(False, alias="SECURITY_HEADERS_STRICT")
 

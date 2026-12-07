@@ -37,6 +37,7 @@ class InspectSourceTests(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix="orka_inspect_"))
         self._old_runtime = os.environ.get("ORKAFLOW_RUNTIME_DIR")
         os.environ["ORKAFLOW_RUNTIME_DIR"] = str(self.tmp / "runtime")
+        os.environ["ORKAFLOW_ALLOW_LOCAL_GIT"] = "1"  # repositório local só em teste (produção exige https/ssh)
         self.remote = self.tmp / "BOT_Teste"
         self.remote.mkdir()
         git(self.remote, "init", "-b", "main")
@@ -53,6 +54,7 @@ class InspectSourceTests(unittest.TestCase):
             os.environ.pop("ORKAFLOW_RUNTIME_DIR", None)
         else:
             os.environ["ORKAFLOW_RUNTIME_DIR"] = self._old_runtime
+        os.environ.pop("ORKAFLOW_ALLOW_LOCAL_GIT", None)
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_reads_name_description_head_and_tag(self):

@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from app.schemas.common import OrkaBaseSchema
 
@@ -26,6 +26,13 @@ class InputTriggerUpdate(OrkaBaseSchema):
     site_id: str | None = Field(default=None, max_length=300)
     folder_path: str | None = Field(default=None, max_length=400)
     active: bool | None = None
+
+    @field_validator("name", "active")
+    @classmethod
+    def _not_null(cls, value):
+        if value is None:
+            raise ValueError("Não pode ser nulo.")
+        return value
 
 
 class InputTriggerRead(OrkaBaseSchema):

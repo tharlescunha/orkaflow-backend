@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 
 MIN_NEW_TOKEN_LENGTH = 32
 MAX_NEW_TOKEN_LENGTH = 200
+PREVIOUS_TOKEN_TTL_SECONDS = 15 * 60  # janela em que o token antigo ainda vale depois da troca
 
 
 class TokenRotationService:
@@ -75,10 +76,25 @@ class TokenRotationService:
     def accepts_previous(self, runner_id: int, token: str) -> bool:
         try:
             state = self._state(runner_id)
-            return bool(state and state.previous_token_hash and verify_runner_token(token, state.previous_token_hash))
+            if not (state and state.previous_token_hash):
+                return False
+            rotated = state.rotated_at
+            if rotated is not None:
+                rotated = rotated.replace(tzinfo=UTC) if rotated.tzinfo is None else rotated
+                if (datetime.now(UTC) - rotated).total_seconds() > PREVIOUS_TOKEN_TTL_SECONDS:
+                    return False  # o token antigo expira: não fica válido para sempre se o worker nunca usar o novo
+            return verify_runner_token(token, state.previous_token_hash)
         except Exception:  # noqa: BLE001
             self.db.rollback()
             return False
+
+    def forget(self, runner_id: int) -> None:
+        """Re-registro da máquina: apaga o token antigo guardado e qualquer pedido de troca pendente."""
+        state = self._state(runner_id)
+        if state is not None and (state.previous_token_hash or state.requested_at):
+            state.previous_token_hash = None
+            state.requested_at = None
+            self.db.commit()
 
     def on_current_used(self, runner_id: int) -> None:
         """O worker já usa o token novo: o antigo deixa de valer."""
@@ -98,6 +114,9 @@ class TokenRotationService:
         if verify_runner_token(token, runner.token_hash):
             return {"ok": True, "already_rotated": True}  # repetição de uma troca que já aconteceu
         state = self._state(runner.id, create=True)
+        if state.requested_at is None:
+            # Só troca quando o painel pediu: quem tem o token (ou o antigo) não expulsa o worker por conta própria.
+            raise ValidationException("Não há pedido de troca de token para esta máquina.")
         state.previous_token_hash = runner.token_hash
         state.requested_at = None
         state.rotated_at = datetime.now(UTC)

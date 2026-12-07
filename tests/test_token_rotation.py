@@ -11,6 +11,7 @@ from app.services.worker_service import WorkerService
 from tests.test_concurrency_watchdog import Fixture
 
 NEW = "n" * 48
+NEW2 = "N" * 48
 NEWER = "m" * 48
 
 
@@ -55,18 +56,22 @@ class RotationTests(unittest.TestCase):
         self.assertIsNotNone(self._auth(NEW))
 
     def test_old_token_still_valid_before_the_new_one_is_used(self):
+        self.svc.request(self.runner.id)
         self.worker.rotate_runner_token(SimpleNamespace(uuid=self.runner.uuid, token=self.old, new_token=NEW))
         self.assertTrue(self.svc.status(self.runner.id)["old_token_still_valid"])
         self.assertIsNotNone(self._auth(self.old))
         self.assertIsNotNone(self._auth(NEW))
 
     def test_rotate_is_idempotent_for_a_worker_that_crashed_midway(self):
+        self.svc.request(self.runner.id)
         self.worker.rotate_runner_token(SimpleNamespace(uuid=self.runner.uuid, token=self.old, new_token=NEW))
-        again = self.worker.rotate_runner_token(SimpleNamespace(uuid=self.runner.uuid, token=self.old, new_token=NEW))
+        # na partida seguinte o worker repete com o token novo (o atual no servidor): confirma sem trocar de novo
+        again = self.worker.rotate_runner_token(SimpleNamespace(uuid=self.runner.uuid, token=NEW, new_token=NEW))
         self.assertEqual(again, {"ok": True, "already_rotated": True})
         self.assertEqual(self.runner.token_hash, get_runner_token_hash(NEW))
 
     def test_wrong_token_and_weak_new_token_are_refused(self):
+        self.svc.request(self.runner.id)
         with self.assertRaises(UnauthorizedException):
             self.worker.rotate_runner_token(SimpleNamespace(uuid=self.runner.uuid, token="errado", new_token=NEW))
         with self.assertRaises(ValidationException):
@@ -78,6 +83,45 @@ class RotationTests(unittest.TestCase):
             self.assertFalse(self._heartbeat(self.old).rotate_token)
             with self.assertRaises(UnauthorizedException):
                 self._auth("errado")
+
+
+class RotationHardeningTests(RotationTests):
+    """Revisão independente de 08/12/2026."""
+
+    def test_sem_pedido_do_painel_nao_troca(self):
+        with self.assertRaises(ValidationException):
+            self.worker.rotate_runner_token(SimpleNamespace(uuid=self.runner.uuid, token=self.old, new_token=NEW))
+        self.assertTrue(self._auth(self.old))  # nada mudou
+
+    def test_token_antigo_nao_serve_para_trocar_de_novo(self):
+        self.svc.request(self.runner.id)
+        self.worker.rotate_runner_token(SimpleNamespace(uuid=self.runner.uuid, token=self.old, new_token=NEW))
+        self.svc.request(self.runner.id)
+        with self.assertRaises(UnauthorizedException):
+            self.worker.rotate_runner_token(SimpleNamespace(uuid=self.runner.uuid, token=self.old, new_token=NEW2))
+        self.assertEqual(self.runner.token_hash, get_runner_token_hash(NEW))
+
+    def test_token_antigo_expira(self):
+        from datetime import UTC, datetime, timedelta
+
+        self.svc.request(self.runner.id)
+        self.worker.rotate_runner_token(SimpleNamespace(uuid=self.runner.uuid, token=self.old, new_token=NEW))
+        self.assertIsNotNone(self._auth(self.old))
+        state = self.svc._state(self.runner.id)
+        state.rotated_at = datetime.now(UTC) - timedelta(minutes=16)
+        self.db.commit()
+        with self.assertRaises(UnauthorizedException):
+            self._auth(self.old)
+        self.assertIsNotNone(self._auth(NEW))
+
+    def test_re_registro_apaga_token_antigo_guardado(self):
+        self.svc.request(self.runner.id)
+        self.worker.rotate_runner_token(SimpleNamespace(uuid=self.runner.uuid, token=self.old, new_token=NEW))
+        self.svc.request(self.runner.id)
+        self.svc.forget(self.runner.id)
+        with self.assertRaises(UnauthorizedException):
+            self._auth(self.old)
+        self.assertFalse(self.svc.status(self.runner.id)["pending"])
 
 
 if __name__ == "__main__":

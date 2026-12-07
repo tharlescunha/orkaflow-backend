@@ -20,7 +20,7 @@ from app.models.task import Task
 from app.models.task_item import TaskItem
 from app.models.task_log import TaskLog
 
-STEP_RE = re.compile(r"^Etapa (\d+)(?: de (\d+))?(?::\s*(.*))?$", re.DOTALL)
+STEP_RE = re.compile(r"^Etapa (\d{1,6})(?: de (\d{1,6}))?(?::\s*(.*))?$", re.DOTALL)
 REPORT_MAX_ROWS = 5000  # por aba (itens e logs); o limite do Excel é bem maior, isto só protege o servidor
 STEP_SCAN_LIMIT = 20000
 
@@ -145,7 +145,7 @@ def _col(index: int) -> str:
     return name
 
 
-_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+_CONTROL = re.compile("[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\ufffe\\uffff\\ud800-\\udfff]")
 
 
 def _cell(ref: str, value) -> str:

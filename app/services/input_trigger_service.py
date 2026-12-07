@@ -5,11 +5,12 @@ os outros nem o ciclo do watchdog. O primeiro ciclo de um gatilho só fixa a mar
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import urllib.parse
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select, true
+from sqlalchemy import func, select, true
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import NotFoundException, ValidationException
@@ -26,6 +27,21 @@ logger = logging.getLogger(__name__)
 
 PAGE_SIZE = 50
 OPEN_BEFORE_START = (TaskStatus.WAITING, TaskStatus.SCHEDULED, TaskStatus.READY)
+SHAREPOINT_MAX_PAGES = 10
+REF_MAX = 200
+TEXT_MAX = 500
+
+
+def _safe_ref(ref: str) -> str:
+    """Ref longa demais (limite da fila: 200) vira prefixo + hash estável, em vez de travar o gatilho inteiro."""
+    ref = (ref or "").strip()
+    if len(ref) <= REF_MAX:
+        return ref
+    return ref[: REF_MAX - 17] + "~" + hashlib.sha1(ref.encode("utf-8")).hexdigest()[:16]
+
+
+def _clip(value, size: int = TEXT_MAX):
+    return value[:size] if isinstance(value, str) else value
 
 
 def _utc(value: datetime | None) -> datetime | None:
@@ -92,9 +108,10 @@ class InputTriggerService:
         merged = {**{c: getattr(trigger, c) for c in ("automation_id", "kind", "mailbox", "site_id")}, **data}
         self._validate(merged)
         locais = {"mailbox", "site_id", "folder_path", "kind"}
+        reativado = data.get("active") is True and not trigger.active
         for key, value in data.items():
             setattr(trigger, key, value.strip() if isinstance(value, str) else value)
-        if locais & set(data):
+        if (locais & set(data)) or reativado:
             trigger.cursor_at = None  # mudou o lugar a vigiar: recomeça de "agora", sem importar histórico
             trigger.last_error = None
         self.db.commit()
@@ -128,8 +145,8 @@ class InputTriggerService:
                     "payload": {
                         "origem": "email",
                         "caixa": trigger.mailbox,
-                        "assunto": msg.get("subject"),
-                        "remetente": sender,
+                        "assunto": _clip(msg.get("subject")),
+                        "remetente": _clip(sender),
                         "recebido_em": msg.get("receivedDateTime"),
                         "tem_anexo": bool(msg.get("hasAttachments")),
                         "link": msg.get("webLink"),
@@ -145,8 +162,14 @@ class InputTriggerService:
         base = f"/sites/{site}/drive/root"
         path = f"{base}:/{urllib.parse.quote(folder)}:/children" if folder else f"{base}/children"
         body = graph.get(path, {"$top": "200", "$select": "id,name,size,createdDateTime,webUrl,file"})
+        values = list(body.get("value", []))
+        pages = 1
+        while body.get("@odata.nextLink") and pages < SHAREPOINT_MAX_PAGES:
+            body = graph.get_url(body["@odata.nextLink"])
+            values.extend(body.get("value", []))
+            pages += 1
         found = []
-        for item in body.get("value", []):
+        for item in values:
             if "file" not in item:
                 continue  # pasta
             at = _parse(item.get("createdDateTime"))
@@ -161,7 +184,7 @@ class InputTriggerService:
                         "origem": "sharepoint",
                         "site": trigger.site_id,
                         "pasta": trigger.folder_path,
-                        "arquivo": item.get("name"),
+                        "arquivo": _clip(item.get("name")),
                         "tamanho": item.get("size"),
                         "criado_em": item.get("createdDateTime"),
                         "link": item.get("webUrl"),
@@ -188,6 +211,8 @@ class InputTriggerService:
         )
 
     def _has_task_waiting(self, automation_id: int) -> bool:
+        """Task ainda por começar (inclusive agendada): ela reserva a fila quando iniciar. O sistema só admite uma task
+        aberta por automação, então não há como criar outra enquanto ela existir."""
         return (
             self.db.execute(
                 select(Task.id).where(Task.automation_id == automation_id, Task.status.in_(OPEN_BEFORE_START)).limit(1)
@@ -195,10 +220,24 @@ class InputTriggerService:
             is not None
         )
 
+    def _pending_count(self, automation_id: int) -> int:
+        return int(
+            self.db.execute(
+                select(func.count(QueueItem.id)).where(QueueItem.automation_id == automation_id, QueueItem.status == "pending")
+            ).scalar_one()
+            or 0
+        )
+
     def _ensure_task(self, trigger: InputTrigger) -> None:
         """Cria uma task para consumir a fila se não houver uma ainda por começar (ela reserva os itens ao iniciar)."""
         if self._has_task_waiting(trigger.automation_id):
             trigger.needs_task = False
+            return
+        from app.repositories.task_repository import TaskRepository
+
+        if TaskRepository(self.db).get_open_task_for_automation(trigger.automation_id) is not None:
+            # Há uma task em execução: ela já reservou a fila ao iniciar. Cria a próxima assim que terminar.
+            trigger.needs_task = True
             return
         from app.schemas.task import TaskCreate
         from app.services.task_service import TaskService
@@ -227,6 +266,8 @@ class InputTriggerService:
         if graph.configured:
             since = _utc(trigger.cursor_at)
             found = self._fetch(graph, trigger, since)
+            for f in found:
+                f["ref"] = _safe_ref(f["ref"])
             known = self._known_refs(trigger.automation_id, [f["ref"] for f in found])
             fresh = [f for f in found if f["match"] and f["ref"] and f["ref"] not in known]
             if fresh:
@@ -240,6 +281,9 @@ class InputTriggerService:
                 latest = max(f["at"] for f in found if f["at"] is not None)
                 trigger.cursor_at = max(latest, since)
             trigger.last_error = None
+        if not trigger.needs_task and graph.configured and self._pending_count(trigger.automation_id) > 0:
+            # Sobra na fila (mais de 200 de uma vez, task que caiu): garante uma task para consumir, sem esperar novo e-mail.
+            trigger.needs_task = True
         if trigger.needs_task:
             self._ensure_task(trigger)
         self.db.commit()

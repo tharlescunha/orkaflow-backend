@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import ValidationException
+from app.core.git_url import unsafe_git_url_reason
 from app.models.runner import Runner
 from app.models.system_setting import SystemSetting
 from app.services.git_environment_service import GitEnvironmentService, url_has_credentials
@@ -104,10 +105,13 @@ class WorkerReleaseService:
 
     @staticmethod
     def _ls_remote(url: str) -> tuple[str | None, str | None]:
+        reason = unsafe_git_url_reason(url)
+        if reason:
+            return None, reason
         env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "echo", "LC_ALL": "C"}
         try:
             result = subprocess.run(
-                ["git", "ls-remote", url, f"refs/heads/{BRANCH}"],
+                ["git", "ls-remote", "--", url, f"refs/heads/{BRANCH}"],
                 capture_output=True,
                 text=True,
                 encoding="utf-8",

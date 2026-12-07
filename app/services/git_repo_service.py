@@ -15,6 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 from app.core.exceptions import ValidationException
+from app.core.git_url import unsafe_git_url_reason
 from app.services.system_heartbeat_service import heartbeat_dir
 
 logger = logging.getLogger(__name__)
@@ -113,6 +114,9 @@ class GitRepoService:
             raise GitRepoError("O bot não tem URL do repositório cadastrada.")
         if shutil.which("git") is None:
             raise GitRepoError("Git não está instalado no servidor do backend.")
+        reason = unsafe_git_url_reason(source_url)
+        if reason:
+            raise GitRepoError(reason)
         self.bot_id = bot_id
         self.url = source_url.strip()
         self.lock_key: int | str = bot_id if bot_id is not None else f"inspect:{cache_key}"
@@ -146,7 +150,7 @@ class GitRepoService:
 
         if (self.repo_dir / "HEAD").exists():
             # URL pode ter mudado (token novo): sempre atualiza o origin antes de buscar.
-            self._git("remote", "set-url", "origin", self.url, cwd=self.repo_dir)
+            self._git("remote", "set-url", "origin", "--", self.url, cwd=self.repo_dir)
             self._git(
                 "fetch", "--prune", "--tags", "origin",
                 "+refs/heads/*:refs/heads/*",
@@ -155,13 +159,13 @@ class GitRepoService:
             return
 
         try:
-            self._git("clone", "--bare", "--filter=blob:none", "--quiet", self.url, str(self.repo_dir))
+            self._git("clone", "--bare", "--filter=blob:none", "--quiet", "--", self.url, str(self.repo_dir))
         except GitRepoError as exc:
             shutil.rmtree(self.repo_dir, ignore_errors=True)
             if "filter" not in str(exc.detail).lower() and "partial" not in str(exc.detail).lower():
                 raise
             # Servidor sem "partial clone": clona o histórico completo (ainda sem arquivos de trabalho).
-            self._git("clone", "--bare", "--quiet", self.url, str(self.repo_dir))
+            self._git("clone", "--bare", "--quiet", "--", self.url, str(self.repo_dir))
 
     def _default_branch(self) -> str:
         # No clone "bare" o HEAD local aponta para a branch padrão do remoto (sem ir à rede).

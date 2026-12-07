@@ -186,6 +186,28 @@ def _poll_input_triggers(db, logger):
         logger.exception("Falha no ciclo dos gatilhos de entrada")
 
 
+# Fila de entrada (P6): devolve itens presos em "processing" por task que terminou fora do caminho normal.
+QUEUE_SWEEP_INTERVAL_SECONDS = 60
+_last_queue_sweep = 0.0
+
+
+def _sweep_queue_orphans(db, logger):
+    global _last_queue_sweep
+    now = time.monotonic()
+    if now - _last_queue_sweep < QUEUE_SWEEP_INTERVAL_SECONDS:
+        return
+    _last_queue_sweep = now
+    try:
+        from app.services.queue_service import QueueService
+
+        released = QueueService(db).release_all_orphans()
+        if released:
+            logger.info("fila de entrada: tasks com itens presos liberados=%s", released)
+    except Exception:
+        db.rollback()
+        logger.exception("Falha na varredura da fila de entrada")
+
+
 def _cycle(db, logger):
     _purge_runner_logs(db, logger)
     _purge_old_screenshots(db, logger)
@@ -212,6 +234,8 @@ def _cycle(db, logger):
             orphan_recovered,
             no_worker_failed,
         )
+
+    _sweep_queue_orphans(db, logger)
 
     # P5 por último: rede lenta no Graph nunca atrasa o que o watchdog já faz.
     _poll_input_triggers(db, logger)

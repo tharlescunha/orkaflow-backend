@@ -218,6 +218,32 @@ class ResolveGuardTests(CredentialHealthBase):
             )
 
 
+class ResolveHardeningTests(CredentialHealthBase):
+    def test_task_encerrada_nao_recebe_credencial(self):
+        task = self._running_task()
+        task.status = TaskStatus.FINISHED
+        self.db.flush()
+        with self.assertRaises(ForbiddenException):
+            self.svc.resolve_credential_for_runner(
+                self.credential.id, self.f.payload(self.runner, keys=None, task_id=task.id)
+            )
+
+    def test_sem_task_segue_aceito_por_padrao_e_recusa_com_a_chave_ligada(self):
+        from unittest import mock
+
+        ok = self.svc.resolve_credential_for_runner(self.credential.id, self.f.payload(self.runner, keys=["sap_senha"]))
+        self.assertEqual(ok["dados_acesso"]["sap_senha"], "senha-antiga")
+        with mock.patch("app.services.worker_service.get_settings") as gs:
+            gs.return_value.credentials_require_task = True
+            with self.assertRaises(ForbiddenException):
+                self.svc.resolve_credential_for_runner(self.credential.id, self.f.payload(self.runner, keys=None))
+            task = self._running_task()
+            ok = self.svc.resolve_credential_for_runner(
+                self.credential.id, self.f.payload(self.runner, keys=["sap_senha"], task_id=task.id)
+            )
+            self.assertIn("sap_senha", ok["dados_acesso"])
+
+
 class DefaultsMergeTests(CredentialHealthBase):
     def test_manual_task_gets_automation_defaults_and_keeps_filtros(self):
         from app.schemas.task import TaskParameterCreate

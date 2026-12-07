@@ -77,11 +77,20 @@ class GraphClient:
         return self._token
 
     def get(self, path: str, params: dict | None = None) -> dict:
-        if not self.configured:
-            raise GraphError("Microsoft Graph não configurado no servidor.")
         url = GRAPH_BASE + path
         if params:
             url += "?" + urllib.parse.urlencode(params, quote_via=urllib.parse.quote)
+        return self._get_full(url)
+
+    def get_url(self, url: str) -> dict:
+        """Segue um `@odata.nextLink`: só endereços do próprio Graph (o token nunca vai para outro host)."""
+        if not url.startswith(GRAPH_BASE + "/"):
+            raise GraphError("Endereço de paginação fora do Microsoft Graph recusado.")
+        return self._get_full(url)
+
+    def _get_full(self, url: str) -> dict:
+        if not self.configured:
+            raise GraphError("Microsoft Graph não configurado no servidor.")
         status, body = self._http("GET", url, {"Authorization": f"Bearer {self._get_token()}", "Accept": "application/json"}, None)
         if status == 401:
             self._token = None  # token vencido antes da hora: tenta uma vez de novo

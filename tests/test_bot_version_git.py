@@ -16,6 +16,15 @@ from app.services.worker_service import WorkerService
 
 from tests.test_concurrency_watchdog import Fixture
 
+
+def setUpModule():
+    # Estes testes usam um repositório Git local como remoto (em produção só https/ssh são aceitos).
+    os.environ["ORKAFLOW_ALLOW_LOCAL_GIT"] = "1"
+
+
+def tearDownModule():
+    os.environ.pop("ORKAFLOW_ALLOW_LOCAL_GIT", None)
+
 GIT_AVAILABLE = shutil.which("git") is not None
 
 

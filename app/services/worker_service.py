@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.exceptions import (
     ForbiddenException,
     NotFoundException,
@@ -468,6 +469,13 @@ class WorkerService:
 
             runner = self.runner_repository.update(existing, **update_data)
             logger.info("Runner %s (id=%s) re-registrado (upsert).", runner.name, runner.id)
+            # S10: o registro gera token novo; qualquer token antigo guardado da troca deixa de valer.
+            try:
+                from app.services.token_rotation_service import TokenRotationService
+
+                TokenRotationService(self.db).forget(runner.id)
+            except Exception:  # noqa: BLE001
+                self.db.rollback()
         else:
             runner = self.runner_repository.create(
                 uuid=payload.uuid,
@@ -556,6 +564,8 @@ class WorkerService:
         from app.services.token_rotation_service import TokenRotationService
 
         runner = self._authenticate_runner(payload.uuid, payload.token)
+        if not verify_runner_token(payload.token, runner.token_hash):
+            raise UnauthorizedException("A troca precisa ser autenticada com o token atual da máquina.")
         return TokenRotationService(self.db).rotate(runner, payload.new_token)
 
     @staticmethod
@@ -1267,16 +1277,24 @@ class WorkerService:
             task = self.task_repository.get_by_id(task_id)
             if not task or task.runner_id != runner.id:
                 raise ForbiddenException("A task informada não pertence a esta máquina.")
+            if task.status in (
+                TaskStatus.FINISHED, TaskStatus.ERROR, TaskStatus.TIMEOUT, TaskStatus.FORCED_STOP, TaskStatus.CANCELED
+            ):
+                raise ForbiddenException("A task informada já terminou: a credencial não é mais liberada para ela.")
             automation = task.automation or self.task_repository.get_automation_by_id(task.automation_id)
             if automation is not None and automation.repository_id != credential.repository_id:
                 raise ForbiddenException(
                     f"Credencial '{credential.label}' é de outro repositório e não pode ser usada por esta automação."
                 )
         else:
+            if get_settings().credentials_require_task:
+                raise ForbiddenException("Informe a task em execução para receber a credencial.")
             logger.warning(
                 "Worker do runner %s resolveu a credencial %s sem informar a task (worker antigo).",
                 runner.id, credential.id,
             )
+        # Trilha: quem recebeu qual credencial (nunca o valor).
+        logger.info("Credencial %s liberada | runner=%s task=%s", credential.id, runner.id, task_id)
 
         requested_keys = None
         if payload.keys:

@@ -199,6 +199,29 @@ class QueueService:
             task = self.db.get(Task, task_id)
             self.release_task_items(task_id, finished_ok=bool(task and task.status == TaskStatus.FINISHED))
 
+    def release_all_orphans(self, max_tasks: int = 200) -> int:
+        """Varredura geral (watchdog): itens 'processing' cuja task já terminou por qualquer caminho (parada pelo painel,
+        timeout, queda). Devolve quantas tasks tiveram itens liberados. Nunca levanta."""
+        try:
+            stuck = self.db.execute(
+                select(QueueItem.task_id)
+                .join(Task, Task.id == QueueItem.task_id)
+                .where(
+                    QueueItem.status == "processing",
+                    Task.status.in_([s for s in TaskStatus if s.value in FINAL_TASK_STATUSES]),
+                )
+                .distinct()
+                .limit(max_tasks)
+            ).scalars().all()
+            for task_id in stuck:
+                task = self.db.get(Task, task_id)
+                self.release_task_items(task_id, finished_ok=bool(task and task.status == TaskStatus.FINISHED))
+            return len(stuck)
+        except Exception:  # noqa: BLE001
+            logger.exception("Fila: falha na varredura de itens presos")
+            self.db.rollback()
+            return 0
+
     def _processing_of(self, task_id: int) -> list[QueueItem]:
         return list(
             self.db.execute(
