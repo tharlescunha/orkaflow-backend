@@ -23,6 +23,7 @@ from app.models.task import Task
 from app.models.task_error import TaskError
 from app.models.task_attachment import TaskAttachment
 from app.models.queue_item import QueueItem
+from app.models.runner_token_state import RunnerTokenState
 from app.models.task_item import TaskItem
 from app.models.task_log import TaskLog
 from app.models.task_parameter import TaskParameter
@@ -67,6 +68,7 @@ __all__ = [
     "TaskError",
     "TaskAttachment",
     "QueueItem",
+    "RunnerTokenState",
     "TaskItem",
     "Lock",
     "Notification",

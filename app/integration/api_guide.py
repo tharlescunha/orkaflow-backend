@@ -1410,6 +1410,36 @@ GUIDE.update({
         ),
         "example_response": {"retention_days": 60, "cutoff": "2026-10-08T14:00:00Z", "deleted": 120, "megabytes": 310.4, "batches": 6, "finished": True},
     },
+    "GET /api/v1/runners/{runner_id}/token-rotation": {
+        "summary": "Situação da troca do token da máquina",
+        "description": "Só administrador. `pending`: pedida e ainda não feita; `rotated_at`: última troca; `old_token_still_valid`: o worker ainda não usou o token novo.\n\n" + _BEARER,
+        "example_response": {"runner_id": 48, "pending": True, "requested_at": "2026-12-07T14:00:00Z", "rotated_at": None, "old_token_still_valid": False},
+    },
+    "POST /api/v1/runners/{runner_id}/token-rotation": {
+        "summary": "Pedir a troca do token da máquina",
+        "description": (
+            "Só administrador, com auditoria. O worker vê o pedido no próximo heartbeat, gera um token novo, envia ao "
+            "servidor autenticado com o atual, grava no arquivo da máquina e reinicia (só com a máquina sem task em "
+            "andamento e sob o supervisor). O token antigo continua valendo até o worker usar o novo. Worker de versão "
+            "antiga ignora o pedido (fica `pending`). 404 se a máquina não existe.\n\n" + _BEARER
+        ),
+        "example_response": {"runner_id": 48, "pending": True, "requested_at": "2026-12-07T14:00:00Z", "rotated_at": None, "old_token_still_valid": False},
+    },
+    "DELETE /api/v1/runners/{runner_id}/token-rotation": {
+        "summary": "Cancelar o pedido de troca do token",
+        "description": "Só administrador. Cancela o pedido que o worker ainda não atendeu.\n\n" + _BEARER,
+        "example_response": {"runner_id": 48, "pending": False, "requested_at": None, "rotated_at": None, "old_token_still_valid": False},
+    },
+    "POST /api/v1/worker/heartbeat/rotate-token": {
+        "summary": "Enviar o token novo da máquina (troca pedida pelo painel)",
+        "description": (
+            _WORKER + "Chamado pelo worker quando o heartbeat traz `rotate_token=true`. Autentica com o token atual (ou "
+            "o anterior, se a troca já aconteceu). `new_token` entre 32 e 200 caracteres, gerado no worker. Idempotente: "
+            "repetir com o mesmo token novo devolve `already_rotated=true`." + _WORKER_AUTH_ERRORS
+        ),
+        "example_request": {"uuid": "6f1c2a9e-0000-4000-8000-000000000005", "token": "token-atual-exemplo", "new_token": "token-novo-exemplo-com-pelo-menos-32-caracteres"},
+        "example_response": {"ok": True, "already_rotated": False},
+    },
     "GET /api/v1/automations/{automation_id}/diagnosis": {
         "summary": "Diagnóstico: por que a automação não rodou",
         "description": (

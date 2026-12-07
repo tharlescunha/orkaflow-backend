@@ -286,7 +286,11 @@ class WorkerService:
             raise ForbiddenException("Runner desativado.")
 
         if not verify_runner_token(token, runner.token_hash):
-            raise UnauthorizedException("Token do runner inválido.")
+            # S10: durante a troca de token, o anterior segue valendo até o worker usar o novo (falha aberta).
+            from app.services.token_rotation_service import TokenRotationService
+
+            if not TokenRotationService(self.db).accepts_previous(runner.id, token):
+                raise UnauthorizedException("Token do runner inválido.")
 
         return runner
 
@@ -520,6 +524,11 @@ class WorkerService:
         if os_user and runner.os_user != os_user:
             runner.os_user = os_user
         self._record_worker_version(runner, payload)
+        from app.services.token_rotation_service import TokenRotationService
+
+        rotation = TokenRotationService(self.db)
+        if verify_runner_token(payload.token, runner.token_hash):
+            rotation.on_current_used(runner.id)  # já usa o token novo: o antigo deixa de valer
         self._mark_alive(runner, reason="heartbeat")
         self._refresh_runner_status(runner, reason="heartbeat")
         self.db.commit()  # só a linha do runner (nov/2026: não segurar o runner enquanto toca nos locks)
@@ -539,7 +548,15 @@ class WorkerService:
             running_tasks=payload.running_tasks,
             update_requested=runner.worker_update_requested_at is not None,
             update_request_id=update_request_id(runner.worker_update_requested_at),
+            rotate_token=rotation.is_requested(runner.id),
         )
+
+    def rotate_runner_token(self, payload):
+        """S10: o worker manda o token novo (gerado nele) autenticado com o atual. Idempotente."""
+        from app.services.token_rotation_service import TokenRotationService
+
+        runner = self._authenticate_runner(payload.uuid, payload.token)
+        return TokenRotationService(self.db).rotate(runner, payload.new_token)
 
     @staticmethod
     def _record_worker_version(runner, payload) -> None:

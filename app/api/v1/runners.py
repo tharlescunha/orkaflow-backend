@@ -2,6 +2,7 @@ import base64
 from fastapi import APIRouter, Depends, Query, status, Response
 from sqlalchemy.orm import Session
 
+from app.api.deps import require_admin
 from app.core.database import get_db
 from app.core.exceptions import NotFoundException
 from app.schemas.runner import (
@@ -11,7 +12,11 @@ from app.schemas.runner import (
     RunnerRead,
     RunnerUpdate,
 )
+from app.models.user import User
+from app.schemas.common import OrkaBaseSchema
+from app.services.audit_log_service import record_safely
 from app.services.runner_service import RunnerService
+from app.services.token_rotation_service import TokenRotationService
 
 from datetime import datetime
 from app.domain.enums import TaskStatus
@@ -59,6 +64,37 @@ def list_runners_overview(
         task_status=task_status,
         automation_id=automation_id,
     )
+
+
+class TokenRotationRead(OrkaBaseSchema):
+    runner_id: int
+    pending: bool
+    requested_at: datetime | None = None
+    rotated_at: datetime | None = None
+    old_token_still_valid: bool = False
+
+
+@router.get("/{runner_id}/token-rotation", response_model=TokenRotationRead)
+def get_token_rotation(runner_id: int, db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
+    """Situação da troca do token desta máquina (pedida, feita, token antigo ainda aceito)."""
+    return TokenRotationService(db).status(runner_id)
+
+
+@router.post("/{runner_id}/token-rotation", response_model=TokenRotationRead)
+def request_token_rotation(runner_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_admin)):
+    """Pede a troca do token da máquina. O worker troca sozinho no próximo heartbeat e reinicia; o token antigo vale até lá."""
+    result = TokenRotationService(db).request(runner_id)
+    record_safely(
+        db, entity_name="runner", entity_id=runner_id, action="request_token_rotation", actor_user_id=current_user.id,
+        description="Troca do token da máquina solicitada.",
+    )
+    return result
+
+
+@router.delete("/{runner_id}/token-rotation", response_model=TokenRotationRead)
+def cancel_token_rotation(runner_id: int, db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
+    """Cancela o pedido de troca ainda não atendido."""
+    return TokenRotationService(db).cancel(runner_id)
 
 
 @router.get("/{runner_id}", response_model=RunnerRead)

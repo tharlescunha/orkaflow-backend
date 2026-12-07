@@ -68,6 +68,19 @@ class WorkerHeartbeatResponse(OrkaBaseSchema):
     update_requested: bool = False
     # Identifica o pedido (o worker confirma de volta em update_ack depois de reiniciar).
     update_request_id: str | None = None
+    # O painel pediu a troca do token da máquina (S10): o worker gera um novo, envia e reinicia.
+    rotate_token: bool = False
+
+
+class WorkerRotateTokenRequest(OrkaBaseSchema):
+    uuid: str
+    token: str
+    new_token: str = Field(..., min_length=32, max_length=200)
+
+
+class WorkerRotateTokenResponse(OrkaBaseSchema):
+    ok: bool
+    already_rotated: bool = False
 
 
 class WorkerScreenshotUploadRequest(OrkaBaseSchema):

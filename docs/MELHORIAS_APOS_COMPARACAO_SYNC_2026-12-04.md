@@ -326,3 +326,13 @@ Os logs de task já tinham limpeza (seção anterior). Faltavam os **anexos** (`
 - **Painel:** na tela da task, botão **Exportar Excel** e a seção **Passos da execução** (barra proporcional à duração de cada passo, mesma lista que o relatório). A seção só aparece quando o robô informou passos.
 - Código: `app/services/task_report_service.py`; front: `services/api/tasks.ts` e `pages/tasks/task-detail-page.tsx`. Testes: `tests/test_task_report.py` (6, incluindo abrir o zip e ler o XML). Backend 549 OK; front: tipos e lint limpos. **Não abri o `.xlsx` no Excel** nem a tela no navegador contra a API: conferir na primeira task real depois de publicar.
 - Não coberto: exportar a lista de tasks inteira para Excel (hoje só a execução individual) e exportar a fila de entrada.
+
+## S10 — Girar o token de cada máquina (07/12/2026): pronto no código; falta só testar numa máquina
+
+Substitui o "não feito" da rodada anterior. O desenho seguro que estava descrito foi implementado:
+- **Painel/API (administrador, com auditoria):** `POST /runners/{id}/token-rotation` pede a troca; `GET` mostra a situação (pedida, última troca, token antigo ainda aceito); `DELETE` cancela o pedido.
+- **Worker:** o heartbeat passa a trazer `rotate_token`. Com a máquina **ociosa e sob o supervisor**, o worker gera o token novo (nele, nunca trafega do servidor para a máquina), grava em `runner.json` como `runner_token_next` (etapa guardada), envia ao servidor autenticado com o token atual, promove o novo e sai (código 0) para o supervisor reabrir com ele. Worker fora do supervisor ignora o pedido.
+- **Sem deixar a máquina sem autenticar:** o servidor guarda o hash do token antigo como "ainda válido" até o worker usar o novo uma vez (o primeiro heartbeat com o novo apaga o antigo). Se o worker cair no meio, na partida seguinte ele repete o envio (idempotente) e conclui; se a rede falhar, segue com o token atual e tenta de novo em 10 min.
+- **Isolamento:** tabela nova `runner_token_states` (migração `b7d9f1a3c5e7`, depois da `a6c8e0f2b4d6`); a tabela `runners` não muda. Sem a tabela ou com erro no banco, a autenticação e o heartbeat funcionam como sempre (falha aberta).
+- Worker de versão antiga ignora o pedido (fica pendente no painel). Combina com o S3 (o token novo também é gravado protegido se a chave estiver ligada).
+- Testes: `tests/test_token_rotation.py` no backend (7) e no worker (8). Backend 556 OK, worker 203 OK. **Falta:** pedir a troca numa máquina de teste (sob o supervisor) e conferir que ela reabre online com o token novo; ainda não há botão no painel (a troca é pela API/MCP).
