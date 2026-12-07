@@ -16,7 +16,7 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import false, func, select
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import NotFoundException, ValidationException
@@ -42,6 +42,7 @@ TRIGGERS: list[tuple[str, str, str]] = [
     ("result_contains", "Retorno contém", "O resultado do robô (arquivo de resultado) tem a chave informada, opcionalmente com o valor esperado."),
     ("exit_code", "Código de saída igual a", "O robô terminou com o código de saída informado."),
     ("runner_offline", "Máquina offline", "Uma máquina habilitada ficou sem sinal de vida por mais de 5 minutos (fora de manutenção). Só vale com escopo 'qualquer'."),
+    ("duration_anomaly", "Duração fora do normal", "A task terminou com sucesso, mas demorou bem mais (ou menos) que a média das últimas 10 execuções com sucesso da mesma automação. Configure a variação em % e o sentido; precisa de pelo menos 5 execuções anteriores."),
     ("screen_frozen", "Tela da máquina parada", "O print da máquina ficou igual por 15 minutos ou mais: a tela e o robô podem ter travado. Só vale com escopo 'qualquer'."),
 ]
 TRIGGER_LABELS = {t: label for t, label, _ in TRIGGERS}
@@ -67,6 +68,9 @@ VARIABLES: list[tuple[str, str, str]] = [
     ("motivo", "Motivo do alerta de credencial", "senha_expirada"),
     ("chave", "Chave da credencial que falhou", "sap_senha"),
     ("sistema", "Sistema informado pelo robô", "SAP"),
+    ("duracao_min", "Duração desta execução em minutos (gatilho de duração)", "42.5"),
+    ("media_min", "Média das últimas execuções com sucesso, em minutos", "20.1"),
+    ("variacao_pct", "Quanto a duração ficou acima (+) ou abaixo (-) da média, em %", "+111"),
     ("data_hora", "Data e hora do disparo (UTC, ISO 8601)", "2026-10-27T18:30:00+00:00"),
     ("link_task", "Link da task no painel (usa a URL base do canal de notificação)", "http://painel/tasks/42724"),
 ]
@@ -219,6 +223,16 @@ def _validate_rule_data(db: Session, data: dict) -> None:
         raise ValidationException("Para 'Retorno contém' informe a chave do retorno (ex.: status).")
     if data.get("trigger_type") == "exit_code" and config.get("code") is None:
         raise ValidationException("Para 'Código de saída' informe o número.")
+    if data.get("trigger_type") == "duration_anomaly":
+        percent = config.get("percent", DURATION_DEFAULT_PERCENT)
+        try:
+            ok = 10 <= int(percent) <= 1000
+        except (TypeError, ValueError):
+            ok = False
+        if not ok:
+            raise ValidationException("Para 'Duração fora do normal' informe a variação em % (de 10 a 1000).")
+        if config.get("direction", "slower") not in DURATION_DIRECTIONS:
+            raise ValidationException("O sentido da duração deve ser 'slower' (mais lenta), 'faster' (mais rápida) ou 'any'.")
 
 
 def _apply(rule: EventRule, data: dict) -> None:
@@ -341,6 +355,65 @@ def sample_variables(db: Session) -> dict[str, str]:
 
 
 # ------------------------------------------------------------------- gatilho
+DURATION_DEFAULT_PERCENT = 50
+DURATION_DIRECTIONS = ("slower", "faster", "any")
+DURATION_BASELINE_RUNS = 10
+DURATION_MIN_BASELINE = 5
+
+
+def _duration_minutes(task: Task) -> float | None:
+    if task.started_at is None or task.finished_at is None:
+        return None
+    seconds = (task.finished_at - task.started_at).total_seconds()
+    return seconds / 60 if seconds > 0 else None
+
+
+def duration_stats(db: Session, task: Task) -> dict | None:
+    """Duração da task contra a média das últimas execuções com sucesso da mesma automação (só as anteriores a ela).
+
+    None sem duração, ou com menos de 5 execuções de base: sem base não se avisa nada."""
+    current = _duration_minutes(task)
+    if current is None:
+        return None
+    rows = db.scalars(
+        select(Task)
+        .where(Task.automation_id == task.automation_id)
+        .where(Task.status == TaskStatus.FINISHED)
+        .where(Task.id < task.id)
+        .where(Task.is_test == false())
+        .where(Task.started_at.is_not(None))
+        .where(Task.finished_at.is_not(None))
+        .order_by(Task.id.desc())
+        .limit(DURATION_BASELINE_RUNS)
+    ).all()
+    durations = [d for d in (_duration_minutes(t) for t in rows) if d is not None]
+    if len(durations) < DURATION_MIN_BASELINE:
+        return None
+    average = sum(durations) / len(durations)
+    return {
+        "duration": current,
+        "average": average,
+        "percent": (current - average) / average * 100,
+        "runs": len(durations),
+    }
+
+
+def _duration_matches(config: dict, stats: dict | None) -> bool:
+    if stats is None:
+        return False
+    try:
+        limit = abs(float(config.get("percent", DURATION_DEFAULT_PERCENT)))
+    except (TypeError, ValueError):
+        limit = float(DURATION_DEFAULT_PERCENT)
+    direction = config.get("direction", "slower")
+    pct = stats["percent"]
+    if direction == "slower":
+        return pct >= limit
+    if direction == "faster":
+        return pct <= -limit
+    return abs(pct) >= limit
+
+
 def _matches(rule: EventRule, task: Task | None, trigger_type: str, db: Session) -> bool:
     if rule.trigger_type != trigger_type:
         return False
@@ -356,6 +429,8 @@ def _matches(rule: EventRule, task: Task | None, trigger_type: str, db: Session)
         if expected in (None, ""):
             return True
         return str(value).strip().lower() == str(expected).strip().lower()
+    if trigger_type == "duration_anomaly":
+        return task is not None and _duration_matches(config, duration_stats(db, task))
     if trigger_type == "exit_code":
         if task is None or config.get("code") is None:
             return False
@@ -382,6 +457,7 @@ def trigger_types_for_task(task: Task) -> list[str]:
     types: list[str] = ["result_contains", "exit_code"]
     if status == TaskStatus.FINISHED.value:
         types.insert(0, "task_success")
+        types.append("duration_anomaly")
     elif status == TaskStatus.TIMEOUT.value:
         types.insert(0, "task_timeout")
     elif status in (TaskStatus.ERROR.value, TaskStatus.FORCED_STOP.value):
@@ -405,6 +481,16 @@ def enqueue_for_task(db: Session, task: Task, trigger_types: list[str] | None = 
                     continue
                 variables = build_variables(db, task, trigger_type, extra)
                 variables["regra"] = rule.name
+                if trigger_type == "duration_anomaly":
+                    stats = duration_stats(db, task)
+                    if stats:
+                        variables["duracao_min"] = f"{stats['duration']:.1f}"
+                        variables["media_min"] = f"{stats['average']:.1f}"
+                        variables["variacao_pct"] = f"{stats['percent']:+.0f}"
+                        variables["erro"] = variables["erro_resumo"] = (
+                            f"Duração fora do normal: {stats['duration']:.1f} min contra média de {stats['average']:.1f} min "
+                            f"({stats['percent']:+.0f}%, base de {stats['runs']} execuções)."
+                        )
                 automation = task.automation
                 db.add(
                     EventRun(

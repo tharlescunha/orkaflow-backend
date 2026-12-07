@@ -215,3 +215,12 @@ Ajustes de 06/12 e 07/12 que mudam textos acima: tela parada agora é 15 minutos
 - O que já existe e cobre o rollback: a versão fixada do bot ("Release", `bots.pinned_version_id`) vale para agendamentos, tasks manuais e gatilhos, e o worker sincroniza essa mesma versão.
 - Por que a fixação **por agendamento** não entra: cada máquina guarda **uma** versão de cada bot (o `bots_registry.json` tem um `bot_version_id` por bot, e `_resolve_bot_for_task` só acha o bot nessa versão). Se um agendamento fixasse uma versão diferente da instalada, a task sairia rotulada com a versão antiga mas executaria o código instalado, o que é pior que não ter o recurso.
 - O que seria preciso: o worker instalar várias versões do mesmo bot lado a lado (pasta por versão) e escolher pela versão da task. Mexe na instalação de todos os bots; só vale com teste numa máquina e se aparecer um caso real (dois agendamentos do mesmo bot com versões diferentes).
+
+## P4 (resto) — Alerta de duração fora do normal (07/12/2026, backend + front, só local)
+
+- Novo gatilho de evento "Duração fora do normal" (`duration_anomaly`): quando uma task termina **com sucesso**, compara a duração com a média das últimas 10 execuções com sucesso da mesma automação (só as anteriores, fora de tasks de teste; precisa de pelo menos 5). Configuração: variação mínima em % (10 a 1000, padrão 50) e sentido (mais lenta, mais rápida ou qualquer; padrão mais lenta).
+- Entrega pelos canais de sempre (webhook; e-mail continua descartado). Variáveis novas: `duracao_min`, `media_min`, `variacao_pct`; o texto de `erro` já vem pronto ("40.0 min contra média de 20.0 (+100%, base de 6 execuções)").
+- Não muda nada existente: só dispara com regra criada para esse gatilho; sem histórico suficiente não avisa. Sem migração (usa as colunas que já existem). Consulta compilada para SQL Server conferida em teste.
+- Front: campos de sentido e percentual no formulário de evento e resumo na lista.
+- Testes: `tests/test_duration_alert.py` (11). Backend 511 OK; build do front OK (tela não conferida no navegador).
+- Com isso o P4 fica completo (máquina offline, tela parada e duração).
