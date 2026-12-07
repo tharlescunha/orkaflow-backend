@@ -59,7 +59,7 @@ class SecretMaskingTests(unittest.TestCase):
             "SENHA": TaskParameterCreate(parameter_name="SENHA", parameter_value=MASKED_PREVIEW, is_secret=True),
             "OUTRA": TaskParameterCreate(parameter_name="OUTRA", parameter_value=MASKED_PREVIEW, is_secret=True),
         }
-        TaskService(fx.db)._restore_masked_parameters(provided, original.id)
+        TaskService(fx.db)._restore_masked_parameters(provided, original.id, auto.id)
         self.assertEqual("real", provided["SENHA"].parameter_value)
         self.assertIsNone(provided["OUTRA"].parameter_value)  # nunca grava a máscara como se fosse a senha
 

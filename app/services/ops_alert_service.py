@@ -58,16 +58,18 @@ class OpsAlertService:
                 continue
             if created >= QUEUE_WAIT_MAX_ALERTS_PER_CYCLE:
                 break
-            _queue_alerted.add(task.id)
             automation = task.automation
             name = (automation.label or automation.name) if automation else f"#{task.automation_id}"
             waited = int((now - as_aware(task.created_at)).total_seconds() // 60)
-            created += event_service.enqueue_system(
+            sent = event_service.enqueue_system(
                 self.db,
                 "task_queue_wait",
                 f"A task #{task.id} de {name} está na fila há {waited} min sem começar a rodar.",
                 {"task_id": task.id, "automacao": name, "automacao_id": task.automation_id},
             )
+            if sent:
+                _queue_alerted.add(task.id)  # sem regra ativa não conta como avisado: quem criar a regra depois ainda recebe
+                created += sent
         return created
 
     # ---- F1: agendamento que não rodou ----
@@ -120,11 +122,13 @@ class OpsAlertService:
                 if stage == "expired"
                 else f"A senha da credencial {credential.label} vence em {days_left} dia(s) ({row.expires_on:%d/%m/%Y})."
             )
-            created += event_service.enqueue_system(
+            sent = event_service.enqueue_system(
                 self.db,
                 "credential_expiring",
                 message,
                 {"credencial": credential.label, "credencial_id": credential.id, "motivo": motivo},
             )
-            row.notified_stage = stage
+            if sent:
+                row.notified_stage = stage  # sem regra ativa não conta como avisado
+                created += sent
         return created

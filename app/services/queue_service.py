@@ -11,7 +11,7 @@ from sqlalchemy import and_, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import NotFoundException, ValidationException
+from app.core.exceptions import ConflictException, NotFoundException, ValidationException
 from app.models.automation import Automation
 from app.domain.enums import TaskStatus
 from app.models.queue_item import MAX_ATTEMPTS, QUEUE_STATUSES, QueueItem
@@ -44,7 +44,11 @@ class QueueService:
         except IntegrityError:
             # Corrida: outro processo enfileirou o mesmo ref no meio. Relê o que já está aberto e refaz (sem duplicar).
             self.db.rollback()
-            return self._enqueue_once(automation_id, items)
+            try:
+                return self._enqueue_once(automation_id, items)
+            except IntegrityError:
+                self.db.rollback()
+                raise ConflictException("Outro envio para esta fila aconteceu ao mesmo tempo. Tente de novo.")
 
     def _enqueue_once(self, automation_id: int, items: list) -> dict:
         self._automation(automation_id)
@@ -53,13 +57,15 @@ class QueueService:
         if len(items) > ENQUEUE_MAX_PER_CALL:
             raise ValidationException(f"No máximo {ENQUEUE_MAX_PER_CALL} itens por chamada.")
 
-        open_refs = set(
-            self.db.execute(
+        # Comparação sem diferenciar maiúscula/minúscula: o índice único do SQL Server (collation padrão) não diferencia.
+        open_refs = {
+            r.casefold()
+            for r in self.db.execute(
                 select(QueueItem.ref).where(
                     QueueItem.automation_id == automation_id, QueueItem.status.in_(("pending", "processing"))
                 )
             ).scalars()
-        )
+        }
         pending_now = int(
             self.db.execute(
                 select(func.count(QueueItem.id)).where(
@@ -78,13 +84,13 @@ class QueueService:
                 payload = json.dumps(raw.payload, ensure_ascii=False)
                 if len(payload.encode("utf-8")) > PAYLOAD_MAX_BYTES:
                     raise ValidationException(f"O item `{ref}` passa de {PAYLOAD_MAX_BYTES // 1000} KB.")
-            if ref in open_refs:
+            if ref.casefold() in open_refs:
                 duplicated += 1
                 continue
             if pending_now + added >= PENDING_MAX_PER_AUTOMATION:
                 raise ValidationException(f"A fila desta automação já tem {PENDING_MAX_PER_AUTOMATION} itens pendentes.")
             self.db.add(QueueItem(automation_id=automation_id, ref=ref, payload=payload, status="pending"))
-            open_refs.add(ref)
+            open_refs.add(ref.casefold())
             added += 1
         self.db.commit()
         return {"automation_id": automation_id, "added": added, "duplicated": duplicated}
@@ -132,7 +138,11 @@ class QueueService:
         if clash:
             raise ValidationException("Já existe um item pendente com esta referência.")
         item.status, item.task_id, item.attempts, item.message = "pending", None, 0, None
-        self.db.commit()
+        try:
+            self.db.commit()
+        except IntegrityError:
+            self.db.rollback()  # duas chamadas ao mesmo tempo: o índice único barrou a segunda
+            raise ValidationException("Já existe um item pendente com esta referência.")
         return self._serialize(item)
 
     def _get(self, automation_id: int, item_id: int) -> QueueItem:

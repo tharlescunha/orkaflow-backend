@@ -48,6 +48,9 @@ def not_in_allowed_hosts_reason(url: str) -> str | None:
     if not allowed:
         return None
     host, path = _host_and_path(url)
+    # `org/../outra` passaria pelo prefixo, mas o git normaliza o caminho: com lista ativa, `.`/`..` e `%2e` são recusados.
+    if "%2e" in path or any(seg in (".", "..") for seg in path.split("/")):
+        return "Endereço fora da lista de servidores Git permitidos (GIT_ALLOWED_HOSTS)."
     for rule in allowed:
         rule_host, _, rule_path = rule.partition("/")
         if host != rule_host:

@@ -60,15 +60,24 @@ class CredentialExpirationService:
         credential = self.db.get(Credential, credential_id)
         if credential is None:
             raise NotFoundException("Credencial não encontrada.")
-        row = self.db.scalar(select(CredentialExpiration).where(CredentialExpiration.credential_id == credential_id))
-        if row is None:
-            row = CredentialExpiration(credential_id=credential_id, expires_on=expires_on, warn_days=warn_days)
-            self.db.add(row)
-        else:
-            if row.expires_on != expires_on:
-                row.notified_stage = None  # data nova: o aviso recomeça
-            row.expires_on, row.warn_days = expires_on, warn_days
-        self.db.commit()
+        from sqlalchemy.exc import IntegrityError
+
+        for attempt in (1, 2):
+            row = self.db.scalar(select(CredentialExpiration).where(CredentialExpiration.credential_id == credential_id))
+            if row is None:
+                row = CredentialExpiration(credential_id=credential_id, expires_on=expires_on, warn_days=warn_days)
+                self.db.add(row)
+            else:
+                if row.expires_on != expires_on:
+                    row.notified_stage = None  # data nova: o aviso recomeça
+                row.expires_on, row.warn_days = expires_on, warn_days
+            try:
+                self.db.commit()
+                break
+            except IntegrityError:
+                self.db.rollback()  # duas chamadas criaram ao mesmo tempo: relê e atualiza a que ganhou
+                if attempt == 2:
+                    raise
         return self._read(row, credential, datetime.now(UTC).date())
 
     def clear(self, credential_id: int) -> dict:
