@@ -104,6 +104,7 @@ class WorkerTaskNextRequest(OrkaBaseSchema):
         pattern="^(background|foreground)$",
         description="Define se o worker quer tasks de background ou foreground",
     )
+    wait_seconds: int = Field(0, ge=0, le=60, description="D4: segundos que o worker aceita esperar por uma task (0 = resposta imediata)")
 
 
 class WorkerTaskParameterRead(OrkaBaseSchema):

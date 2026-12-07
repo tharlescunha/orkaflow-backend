@@ -336,3 +336,33 @@ Substitui o "não feito" da rodada anterior. O desenho seguro que estava descrit
 - **Isolamento:** tabela nova `runner_token_states` (migração `b7d9f1a3c5e7`, depois da `a6c8e0f2b4d6`); a tabela `runners` não muda. Sem a tabela ou com erro no banco, a autenticação e o heartbeat funcionam como sempre (falha aberta).
 - Worker de versão antiga ignora o pedido (fica pendente no painel). Combina com o S3 (o token novo também é gravado protegido se a chave estiver ligada).
 - Testes: `tests/test_token_rotation.py` no backend (7) e no worker (8). Backend 556 OK, worker 203 OK. **Falta:** pedir a troca numa máquina de teste (sob o supervisor) e conferir que ela reabre online com o token novo; ainda não há botão no painel (a troca é pela API/MCP).
+
+## S9 — Token do Git fora do `.git/config` dos robôs (07/12/2026): pronto, desligado por padrão
+
+- **Worker:** `config/git_auth.json` (criado desligado na primeira leitura; só `enabled: true` liga). Ligado, o endereço guardado no repositório (`remote origin`) fica **sem** o token e cada comando de rede do Git (clone, fetch, `set-head`, submódulos e a atualização automática do bot) recebe o token por cabeçalho `http.<host>.extraheader`, restrito ao host do repositório. Verificado com Git de verdade.
+- Repositório já clonado perde o token do `.git/config` na próxima atualização do bot. URL sem senha, ou de outro tipo (ssh), segue como está; qualquer problema ao montar o cabeçalho usa a URL original.
+- **Limites (honestos):** o token continua em `bots_registry.json` (a URL do bot vem do backend) e fica visível na linha de comando do `git` enquanto ele roda (argumento `-c`). O ganho é não ficar gravado dentro de cada pasta de robô, que os robôs e backups leem. A URL de atualização do próprio runtime do worker (`installer/runtime_setup.py`) **não** foi coberta.
+- Código: `app/sync/git_auth.py`, `app/sync/bot_installer.py`, `app/runtime/task_executor.py`. Testes: `tests/test_git_auth.py` (10).
+- **Falta:** ligar numa máquina, forçar uma atualização de bot e conferir que o `.git/config` ficou sem token e o clone/pull continuam funcionando.
+
+## S6 — Cabeçalhos de segurança extras (07/12/2026): pronto, desligado por padrão
+
+- `SECURITY_HEADERS_STRICT=true` (no processo da API) acrescenta:
+  - `Content-Security-Policy: frame-ancestors 'self' <origens de CORS_ORIGINS>`: só o próprio servidor e o painel podem embutir páginas. Foi escolhido no lugar do `X-Frame-Options` porque este só aceita "mesma origem" e quebraria a tela **Database Status**, que o painel embute por iframe.
+  - `Strict-Transport-Security: max-age=31536000`, **só** em resposta de requisição HTTPS (direta ou por proxy com `X-Forwarded-Proto: https`). Nunca em HTTP (o Linux ainda atende em http://), sem `includeSubDomains` e sem `preload`.
+- Desligado, nada muda (os cabeçalhos `nosniff` e `Referrer-Policy` de antes continuam).
+- Código: `app/core/security_headers.py` e o middleware de `app/main.py`. Testes: `tests/test_security_headers.py` (6, chamando o app pelo ASGI, sem dependência nova).
+- **Falta:** ligar em produção e conferir que o Database Status continua aparecendo dentro do painel e que o navegador não reclama no console. Para desfazer o HSTS num navegador que já o recebeu é preciso esperar o `max-age` ou limpar o cache dele; por isso começar pelo teste de uma máquina/navegador.
+
+## D4 — Espera longa na busca de task (07/12/2026): pronto, desligado nos dois lados
+
+- **Objetivo:** a task disparada ser vista em segundos, e não só no próximo intervalo de consulta do worker (mínimo 5 s), com menos requisições vazias.
+- **Backend:** `POST /worker/tasks/next` aceita `wait_seconds` (0 a 60, padrão 0). Com `LONG_POLL_MAX_SECONDS` > 0, repete a consulta de 2 em 2 s até achar task ou acabar o tempo (limitado pelo servidor). Cada espera ocupa uma thread, então há teto de esperas simultâneas (`LONG_POLL_MAX_WAITERS`, padrão 10); acima dele responde na hora. A conexão do banco não fica presa na espera (cada consulta termina com commit); se a consulta falhar, a vaga é liberada.
+- **Worker:** `config/long_poll.json` (criado desligado; `enabled: true` liga; `wait_seconds` padrão 15, teto 20 para caber no tempo limite de 30 s da requisição). Só espera quando está **ocioso** (nenhuma task rodando), na **primeira** busca do ciclo e só no **último** modo da lista, para não atrasar o acompanhamento de tasks em andamento nem somar esperas.
+- Os dois lados precisam estar ligados; um só desligado = comportamento de sempre. Worker antigo não envia `wait_seconds`; backend antigo ignora o campo.
+- Código: `app/services/long_poll.py`, `app/api/v1/worker_tasks.py`, `app/schemas/worker.py`; worker `app/runtime/long_poll.py`, `main.py`, `task_client.py`. Testes: `tests/test_long_poll.py` (8 no backend, 7 no worker).
+- **Falta:** ligar o backend com valores baixos (`LONG_POLL_MAX_SECONDS=15`, `LONG_POLL_MAX_WAITERS=10`), ligar uma máquina e medir: tempo entre disparar a task e o início, e uso de threads/conexões do banco. Atenção ao número de máquinas ociosas: cada uma ocupa uma vaga; com mais máquinas que vagas, as excedentes voltam ao comportamento normal.
+
+## P5 (nova ideia, não implementada): conexão por usuário com permissão delegada
+
+Em vez de um aplicativo com acesso a todas as caixas e a todo o SharePoint (que exige a TI conceder permissão de aplicativo), cada pessoa clica em **Conectar** no Regente, entra com a própria conta Microsoft e autoriza o acesso só ao que ela mesma vê (permissão **delegada**). O robô daquela automação usa o acesso dessa pessoa. Ver a análise na conversa de 07/12/2026: depende de um registro de aplicativo no Entra (uma vez) e da política de consentimento do tenant, não de dar acesso total.

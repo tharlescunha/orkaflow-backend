@@ -3069,7 +3069,10 @@ GUIDE.update({
             "`background` ou `foreground`), respeitando capacidade da máquina, vínculos e locks. Não reserva "
             "nada: em seguida o worker chama `/claim`. `found=false` quando não há task, a máquina está "
             "desabilitada, em manutenção ou offline.\n\n"
-            "Os parâmetros da task vêm resolvidos (inclusive os ligados a credenciais)." + _WORKER_AUTH_ERRORS
+            "Os parâmetros da task vêm resolvidos (inclusive os ligados a credenciais).\n\n"
+            "Opcional `wait_seconds` (0 a 60): com `LONG_POLL_MAX_SECONDS` > 0 no servidor, a rota espera até esse tempo "
+            "(limitado pelo servidor) por uma task antes de responder `found=false`. Há teto de esperas simultâneas "
+            "(`LONG_POLL_MAX_WAITERS`); acima dele responde na hora. Desligado por padrão." + _WORKER_AUTH_ERRORS
         ),
         "example_request": {
             "uuid": "6f1c2a9e-0000-4000-8000-000000000005",

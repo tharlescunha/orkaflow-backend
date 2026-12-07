@@ -29,6 +29,8 @@ from app.schemas.worker import (
     WorkerTaskStatusUpdateRequest,
 )
 from app.schemas.queue import WorkerQueueClaimRequest, WorkerQueueClaimResponse
+from app.core.config import get_settings
+from app.services.long_poll import next_with_wait
 from app.services.worker_service import WorkerService
 
 router = APIRouter(prefix="/worker/tasks", tags=["Worker Tasks"])
@@ -37,7 +39,15 @@ router = APIRouter(prefix="/worker/tasks", tags=["Worker Tasks"])
 @router.post("/next", response_model=WorkerTaskNextResponse)
 def get_next_task(payload: WorkerTaskNextRequest, db: Session = Depends(get_db)):
     service = WorkerService(db)
-    return service.get_next_task(payload)
+    settings = get_settings()
+    if not payload.wait_seconds or settings.long_poll_max_seconds <= 0:
+        return service.get_next_task(payload)
+    return next_with_wait(
+        lambda: service.get_next_task(payload),
+        payload.wait_seconds,
+        settings.long_poll_max_seconds,
+        settings.long_poll_max_waiters,
+    )
 
 
 @router.post("/active", response_model=WorkerTaskActiveListResponse)

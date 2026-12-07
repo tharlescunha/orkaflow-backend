@@ -108,6 +108,13 @@ async def log_requests(request: Request, call_next):
     # imposto pelo Azure.)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
+    if settings.security_headers_strict:
+        from app.core.security_headers import strict_headers
+
+        for name, value in strict_headers(
+            request.url.scheme, request.headers.get("x-forwarded-proto"), settings.cors_origin_list
+        ).items():
+            response.headers.setdefault(name, value)
 
     if response.status_code >= 500:
         logger.error(msg)

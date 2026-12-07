@@ -65,6 +65,13 @@ class Settings(BaseSettings):
     # com sessões RDP simultâneas licenciadas, um worker por sessão (ver docs, seção M5).
     foreground_per_session: bool = Field(False, alias="FOREGROUND_PER_SESSION")
 
+    # D4: espera longa na busca de task do worker. 0 = desligado (padrão); teto de esperas simultâneas protege as threads.
+    long_poll_max_seconds: int = Field(0, alias="LONG_POLL_MAX_SECONDS")
+    long_poll_max_waiters: int = Field(10, alias="LONG_POLL_MAX_WAITERS")
+
+    # S6: CSP frame-ancestors (origens do painel) e HSTS (só em resposta HTTPS). Desligado = nada muda.
+    security_headers_strict: bool = Field(False, alias="SECURITY_HEADERS_STRICT")
+
     # Tela de Logs: dias que as linhas do worker.log das máquinas ficam no banco.
     runner_log_retention_days: int = Field(3, ge=1, alias="RUNNER_LOG_RETENTION_DAYS")
 
