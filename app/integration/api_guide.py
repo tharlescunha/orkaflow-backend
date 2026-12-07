@@ -1829,6 +1829,40 @@ GUIDE.update({
         ),
         "example_response": _TASK_EXAMPLE,
     },
+    "POST /api/v1/automations/{automation_id}/queue": {
+        "summary": "Colocar itens na fila de entrada da automação",
+        "description": (
+            "Fila de entrada: cada item `{ref, payload}` fica `pending` até uma task da automação reservá-lo ao iniciar "
+            "(até 200 por task). O robô lê os itens com `maestro.queue` e devolve o resultado de cada um com "
+            "`maestro.item(ref, status, mensagem)`. Até 1000 itens por chamada, 20 mil pendentes por automação, "
+            "`payload` até 20 KB. `ref` igual a um item ainda pendente/em andamento é ignorado (`duplicated`). "
+            "A fila não cria task: use agendamento, gatilho ou `POST /tasks`. Automação sem itens na fila roda como sempre.\n\n" + _BEARER
+        ),
+        "example_request": {"items": [{"ref": "PED-1234", "payload": {"cliente": "0001", "valor": 150.5}}]},
+        "example_response": {"automation_id": 12, "added": 1, "duplicated": 0},
+    },
+    "GET /api/v1/automations/{automation_id}/queue": {
+        "summary": "Itens da fila de entrada e contagem por situação",
+        "description": (
+            "Situações: `pending`, `processing` (reservado por uma task), `success`, `business_error`, `system_error`, "
+            "`canceled`. Filtro `status`; `limit` até 1000. 404 se a automação não existe.\n\n" + _BEARER
+        ),
+        "example_response": {
+            "automation_id": 12,
+            "counts": {"pending": 3, "processing": 1, "success": 40, "business_error": 1, "system_error": 0, "canceled": 0},
+            "items": [{"id": 5, "ref": "PED-1234", "payload": {"cliente": "0001"}, "status": "pending", "task_id": None, "attempts": 0, "message": None, "created_at": "2026-12-07T13:44:00Z"}],
+        },
+    },
+    "DELETE /api/v1/automations/{automation_id}/queue/{item_id}": {
+        "summary": "Retirar da fila um item pendente",
+        "description": "Só item `pending`: vira `canceled` (não apaga). Outro status devolve 422.\n\n" + _BEARER,
+        "example_response": {"id": 5, "ref": "PED-1234", "payload": None, "status": "canceled", "task_id": None, "attempts": 0, "message": None, "created_at": "2026-12-07T13:44:00Z"},
+    },
+    "POST /api/v1/automations/{automation_id}/queue/{item_id}/retry": {
+        "summary": "Recolocar na fila um item com erro ou cancelado",
+        "description": "Item `business_error`, `system_error` ou `canceled` volta para `pending` (tentativas zeradas). 422 se já houver item pendente com a mesma `ref`.\n\n" + _BEARER,
+        "example_response": {"id": 5, "ref": "PED-1234", "payload": None, "status": "pending", "task_id": None, "attempts": 0, "message": None, "created_at": "2026-12-07T13:44:00Z"},
+    },
     "GET /api/v1/tasks/{task_id}/items": {
         "summary": "Itens da execução com o resultado de cada um (sucesso, erro de negócio, erro de aplicação)",
         "description": (
@@ -3171,6 +3205,16 @@ GUIDE.update({
         ),
         "example_request": {"uuid": "6f1c2a9e-0000-4000-8000-000000000005", "token": "token-do-runner-exemplo", "items": [{"ref": "PED-1234", "status": "business_error", "message": "Cliente bloqueado"}]},
         "example_response": {"task_id": 42730, "received": 1, "saved": 1},
+    },
+    "POST /api/v1/worker/tasks/{task_id}/queue/claim": {
+        "summary": "Reservar itens da fila de entrada para a task",
+        "description": (
+            _WORKER + "Chamado ao iniciar a task: reserva até 200 itens `pending` da automação (`processing`) e os devolve "
+            "com `payload`. Repetir a chamada devolve os mesmos itens. Sem fila, devolve lista vazia. O worker grava os "
+            "itens num arquivo (`ORKAFLOW_QUEUE_FILE`) que o robô lê com `maestro.queue`." + _WORKER_AUTH_ERRORS
+        ),
+        "example_request": {"uuid": "6f1c2a9e-0000-4000-8000-000000000005", "token": "token-do-runner-exemplo", "limit": 200},
+        "example_response": {"task_id": 42730, "items": [{"id": 5, "ref": "PED-1234", "payload": {"cliente": "0001"}, "status": "processing", "task_id": 42730, "attempts": 1, "message": None, "created_at": "2026-12-07T13:44:00Z"}]},
     },
     "POST /api/v1/worker/tasks/{task_id}/progress": {
         "summary": "Etapa atual do robô (maestro.step)",

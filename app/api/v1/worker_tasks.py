@@ -28,6 +28,7 @@ from app.schemas.worker import (
     WorkerTaskStatusCheckResponse,
     WorkerTaskStatusUpdateRequest,
 )
+from app.schemas.queue import WorkerQueueClaimRequest, WorkerQueueClaimResponse
 from app.services.worker_service import WorkerService
 
 router = APIRouter(prefix="/worker/tasks", tags=["Worker Tasks"])
@@ -120,6 +121,13 @@ def create_task_items(task_id: int, payload: WorkerTaskItemsCreate, db: Session 
     """Itens reportados pelo robô (maestro.item), em lote: cada um com o resultado (sucesso, erro de negócio ou de aplicação)."""
     service = WorkerService(db)
     return service.create_task_items(task_id, payload)
+
+
+@router.post("/{task_id}/queue/claim", response_model=WorkerQueueClaimResponse)
+def claim_queue_items(task_id: int, payload: WorkerQueueClaimRequest, db: Session = Depends(get_db)):
+    """Reserva para a task itens pendentes da fila de entrada da automação (até 200). Sem fila, devolve lista vazia."""
+    service = WorkerService(db)
+    return service.claim_queue_items(task_id, payload)
 
 
 @router.post("/{task_id}/credential-alert", response_model=WorkerCredentialAlertResponse)

@@ -1102,6 +1102,9 @@ class WorkerService:
         event_service.enqueue_for_task(self.db, task)
 
         self.db.commit()
+        from app.services.queue_service import QueueService
+
+        QueueService(self.db).release_task_items(task.id, finished_ok=payload.status == TaskStatus.FINISHED)
         return task
 
     def create_task_log(self, task_id: int, payload) -> WorkerTaskLogResponse:
@@ -1441,7 +1444,23 @@ class WorkerService:
             )
             saved += 1
         self.db.commit()
+        from app.services.queue_service import QueueService
+
+        QueueService(self.db).apply_task_item_results(
+            task.id,
+            [(i.ref.strip()[:200], (i.status or "").strip().lower(), i.message) for i in payload.items[:room]],
+        )
         return {"task_id": task.id, "received": len(payload.items), "saved": saved}
+
+    def claim_queue_items(self, task_id: int, payload):
+        """Fila de entrada (P6): reserva itens pendentes da automação para esta task. Nunca falha por causa da fila."""
+        from app.services.queue_service import QueueService
+
+        runner = self._authenticate_runner(payload.uuid, payload.token)
+        task = self.task_repository.get_by_id(task_id)
+        self._validate_task_runner_ownership(task, runner)
+        items = QueueService(self.db).claim_for_task(task, payload.limit)
+        return {"task_id": task.id, "items": items}
 
     def update_task_progress(self, task_id: int, payload):
         """Etapa atual do robô (maestro.step). Só enquanto a task está em execução."""
