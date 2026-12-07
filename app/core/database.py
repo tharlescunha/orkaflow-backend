@@ -56,6 +56,18 @@ if _backend == "mssql" and _url.drivername.endswith("pyodbc"):
     # Ver app/core/sql_types.py.
     event.listen(engine, "do_setinputsizes", enum_params_as_varchar)
 
+if _backend == "mssql" and int(settings.db_lock_timeout_ms or 0) > 0:
+    # ES5 (opcional): uma consulta presa atrás de um lock desiste com erro em vez de segurar o sistema para sempre.
+    @event.listens_for(engine, "connect")
+    def _set_lock_timeout(dbapi_conn, _record):
+        try:
+            cursor = dbapi_conn.cursor()
+            cursor.execute(f"SET LOCK_TIMEOUT {int(settings.db_lock_timeout_ms)}")
+            cursor.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 SessionLocal = sessionmaker(
     autocommit=False,
     autoflush=False,

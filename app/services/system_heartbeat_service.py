@@ -85,19 +85,23 @@ class HeartbeatWriter:
         self.last_error: str | None = None
 
     def _write(self) -> None:
-        write_json_atomic(
-            self.service,
-            {
-                "service": self.service,
-                "interval_seconds": self.interval_seconds,
-                "pid": os.getpid(),
-                "started_at": _iso(self.started_at),
-                "last_attempt_at": _iso(_now()),
-                "last_ok_at": _iso(self.last_ok_at),
-                "consecutive_failures": self.consecutive_failures,
-                "last_error": self.last_error,
-            },
-        )
+        data = {
+            "service": self.service,
+            "interval_seconds": self.interval_seconds,
+            "pid": os.getpid(),
+            "started_at": _iso(self.started_at),
+            "last_attempt_at": _iso(_now()),
+            "last_ok_at": _iso(self.last_ok_at),
+            "consecutive_failures": self.consecutive_failures,
+            "last_error": self.last_error,
+        }
+        write_json_atomic(self.service, data)
+        try:  # ES1: também no banco (a API em outro servidor enxerga); falha aberta
+            from app.services import background_state_service
+
+            background_state_service.record_heartbeat(self.service, data)
+        except Exception:  # noqa: BLE001
+            pass
 
     def start(self) -> None:
         self._write()

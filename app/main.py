@@ -24,6 +24,7 @@ settings = get_settings()
 async def lifespan(_app: FastAPI):
     seed_default_permissions()
     start_dbstatus()
+    check_schema_on_startup()
     yield
 
 
@@ -49,6 +50,24 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+def check_schema_on_startup() -> None:
+    """ES3: avisa (ou, com SCHEMA_CHECK_STRICT, recusa subir) se o banco está numa migração anterior à do código."""
+    db = SessionLocal()
+    try:
+        from app.services.background_state_service import schema_status
+
+        info = schema_status(db, force=True)
+    except Exception:  # noqa: BLE001
+        return
+    finally:
+        db.close()
+    if info.get("status") == "behind":
+        message = f"Banco desatualizado: está em {info.get('current')} e o código espera {info.get('head')}. Rode `alembic upgrade head`."
+        logger.error(message)
+        if settings.schema_check_strict:
+            raise RuntimeError(message)
+
 
 # ==========================================================
 # DATABASE STATUS (só onde está ligado)

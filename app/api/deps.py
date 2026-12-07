@@ -58,10 +58,14 @@ def user_from_token(token: str, db: Session) -> User:
 
 
 def get_current_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ) -> User:
-    return user_from_token(credentials.credentials, db)
+    user = user_from_token(credentials.credentials, db)
+    if api_token_service.is_api_token(credentials.credentials):
+        request.state.token_scope = api_token_service.scope_for_raw(db, credentials.credentials)
+    return user
 
 
 def _is_legacy_admin(user: User) -> bool:
@@ -133,6 +137,29 @@ def module_permission_guard(request: Request, current_user: User = Depends(get_c
         return current_user
     if settings.enforce_module_permissions:
         raise ForbiddenException(f"Você não possui permissão para executar '{action}' no módulo '{module}'.")
+    return current_user
+
+
+# SG1: áreas que um token "operate" nunca alcança (administração de acesso e configuração).
+SCOPED_BLOCKED_PREFIXES = ("/users", "/profiles", "/permissions", "/api-tokens", "/settings", "/maintenance")
+
+
+def token_scope_guard(request: Request, current_user: User = Depends(get_current_user)) -> User:
+    """SG1: token de integração com escopo. "read" só consulta; "operate" opera, mas não mexe em acesso/configuração
+    nem revela segredo. Token sem escopo (todos os de antes) e login normal passam como sempre."""
+    scope = getattr(request.state, "token_scope", "full")
+    if scope == "full":
+        return current_user
+    method = request.method.upper()
+    path = request.url.path
+    prefix = settings.api_prefix.rstrip("/")
+    after_prefix = path[len(prefix):] if prefix and path.startswith(prefix) else path
+    if "/reveal" in path:
+        raise ForbiddenException("Este token não pode revelar segredos.")
+    if scope == "read" and method not in ("GET", "HEAD", "OPTIONS"):
+        raise ForbiddenException("Este token é somente leitura.")
+    if scope == "operate" and after_prefix.startswith(SCOPED_BLOCKED_PREFIXES):
+        raise ForbiddenException("Este token não alcança as áreas de administração.")
     return current_user
 
 

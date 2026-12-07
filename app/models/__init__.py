@@ -26,6 +26,10 @@ from app.models.input_trigger import InputTrigger
 from app.models.queue_item import QueueItem
 from app.models.runner_token_state import RunnerTokenState
 from app.models.credential_expiration import CredentialExpiration
+from app.models.ops_state import BackgroundHeartbeat, BackgroundLease
+from app.models.api_token_scope import ApiTokenScope
+from app.models.runner_health import RunnerHealthInfo
+from app.models.auto_protection import AutoProtection
 from app.models.task_item import TaskItem
 from app.models.task_log import TaskLog
 from app.models.task_parameter import TaskParameter
@@ -73,6 +77,9 @@ __all__ = [
     "QueueItem",
     "RunnerTokenState",
     "CredentialExpiration",
+    "BackgroundHeartbeat",
+    "BackgroundLease",
+    "AutoProtection",
     "TaskItem",
     "Lock",
     "Notification",

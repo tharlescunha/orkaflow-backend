@@ -540,6 +540,9 @@ class WorkerService:
         self._mark_alive(runner, reason="heartbeat")
         self._refresh_runner_status(runner, reason="heartbeat")
         self.db.commit()  # só a linha do runner (nov/2026: não segurar o runner enquanto toca nos locks)
+        from app.services import runner_health_service
+
+        runner_health_service.record(self.db, runner.id, payload)
 
         # Heartbeat renova o lock das tasks abertas do runner (não conta como atividade da task).
         for task in self.task_repository.list_active_for_runner(runner.id):

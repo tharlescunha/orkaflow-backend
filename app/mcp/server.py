@@ -19,6 +19,7 @@ from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session
 
 from app.api.deps import user_from_token
+from app.services import api_token_service
 from app.core.database import get_db
 from app.mcp.tools import TOOLS, TOOLS_BY_NAME
 
@@ -54,6 +55,11 @@ INVALID_REQUEST = -32600
 METHOD_NOT_FOUND = -32601
 INVALID_PARAMS = -32602
 INTERNAL_ERROR = -32603
+
+
+# SG1: ferramentas diretas que alteram dados. "read" não usa nenhuma; "operate" não cria versão de bot.
+_WRITE_TOOLS = ("criar_task", "parar_task", "pausar_agendamento", "reativar_agendamento", "criar_versao_bot")
+SCOPED_DENIED_TOOLS = {"read": _WRITE_TOOLS, "operate": ("criar_versao_bot",)}
 
 
 def _error(request_id: Any, code: int, message: str) -> dict:
@@ -160,6 +166,9 @@ async def _dispatch(message: Any, request: Request, db: Session, user) -> dict |
     """Ferramentas assíncronas (que chamam a API por dentro) rodam no loop; o resto, fora dele."""
     if isinstance(message, dict) and message.get("method") == "tools/call" and "id" in message:
         params = message.get("params") or {}
+        if getattr(request.state, "token_scope", "full") != "full" and isinstance(params, dict):
+            if params.get("name") in SCOPED_DENIED_TOOLS.get(request.state.token_scope, ()):
+                return _result(message.get("id"), _tool_error("Este token não pode usar essa ferramenta (escopo do token)."))
         tool = TOOLS_BY_NAME.get(params.get("name")) if isinstance(params, dict) else None
         if tool is not None and tool.is_async:
             try:
@@ -218,7 +227,11 @@ async def mcp_endpoint(request: Request, db: Session = Depends(get_db)):
     if not auth.lower().startswith("bearer "):
         return _unauthorized("Envie o token de integração no header Authorization: Bearer ork_...")
     try:
-        user = await run_in_threadpool(user_from_token, auth[7:].strip(), db)
+        raw_token = auth[7:].strip()
+        user = await run_in_threadpool(user_from_token, raw_token, db)
+        if api_token_service.is_api_token(raw_token):
+            # SG1: escopo do token vale também nas ferramentas diretas (chamar_api já passa pela API protegida).
+            request.state.token_scope = await run_in_threadpool(api_token_service.scope_for_raw, db, raw_token)
     except HTTPException as exc:
         return _unauthorized(str(exc.detail))
 

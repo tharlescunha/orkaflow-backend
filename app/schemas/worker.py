@@ -56,6 +56,11 @@ class WorkerHeartbeatRequest(OrkaBaseSchema):
     worker_version: str | None = None
     # Código do último pedido de atualização que este worker atendeu (reiniciou por causa dele).
     update_ack: str | None = None
+    # UX7 (opcionais; worker antigo não manda): saúde da máquina.
+    disk_free_gb: float | None = None
+    disk_total_gb: float | None = None
+    optional_flags: str | None = None
+    worker_started_at: str | None = None
 
 
 class WorkerHeartbeatResponse(OrkaBaseSchema):

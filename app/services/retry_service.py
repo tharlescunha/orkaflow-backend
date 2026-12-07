@@ -17,9 +17,16 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime, timedelta
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.domain.enums import ExecutionMode, TaskLogLevel, TaskLogSource, TaskStatus
+from app.core.config import settings
+
+from app.domain.enums import ErrorCategory, ExecutionMode, TaskLogLevel, TaskLogSource, TaskStatus
+from app.models.automation_runner import AutomationRunner
+from app.models.runner import Runner
+from app.models.task_error import TaskError
+from app.services.task_rules import runner_in_maintenance
 from app.models.automation import Automation
 from app.models.schedule import Schedule
 from app.models.task import Task
@@ -116,6 +123,13 @@ def _schedule(db: Session, task: Task) -> Task | None:
         return _skip(db, task, f"já existe a task #{open_task.id} aberta para a automação")
 
     delay = max(0, int(getattr(schedule, "retry_delay_seconds", 0) or 0))
+    next_runner_id = None
+    if settings.smart_retry:
+        reason = _non_retryable_reason(db, task)
+        if reason:
+            return _skip(db, task, reason)
+        delay = _backoff_seconds(delay, attempt)
+        next_runner_id = _other_free_runner(db, task, automation)
     now = datetime.now(UTC)
     start_at = now + timedelta(seconds=delay)
 
@@ -123,7 +137,7 @@ def _schedule(db: Session, task: Task) -> Task | None:
         {
             "automation_id": task.automation_id,
             "bot_version_id": task.bot_version_id,
-            "runner_id": None,  # despacho normal escolhe a máquina (grupo exclusivo respeitado)
+            "runner_id": next_runner_id,  # None: o despacho normal escolhe a máquina (grupo exclusivo respeitado)
             "created_by": task.created_by,
             "schedule_id": task.schedule_id,
             "parent_task_id": task.id,
@@ -173,6 +187,49 @@ def _schedule(db: Session, task: Task) -> Task | None:
     )
     logger.info("Retentativa: task %s -> nova task %s (tentativa %s/%s)", task.id, new_task.id, attempt + 1, retry_max)
     return new_task
+
+
+BACKOFF_MAX_SECONDS = 1800
+BACKOFF_BASE_SECONDS = 30
+NON_RETRYABLE_CATEGORIES = (ErrorCategory.BUSINESS, ErrorCategory.VALIDATION)
+
+
+def _non_retryable_reason(db: Session, task: Task) -> str | None:
+    """AU1: o robô (Maestro) classificou o erro como de negócio/validação: repetir não resolve."""
+    error = db.scalars(
+        select(TaskError).where(TaskError.task_id == task.id).order_by(TaskError.id.desc()).limit(1)
+    ).first()
+    category = getattr(error, "error_category", None)
+    if category in NON_RETRYABLE_CATEGORIES:
+        value = category.value if hasattr(category, "value") else str(category)
+        return f"o erro foi classificado como de negócio/validação ({value}) e repetir não resolve"
+    return None
+
+
+def _backoff_seconds(base: int, attempt: int) -> int:
+    """Atraso que dobra a cada tentativa, a partir do atraso do agendamento (ou 30 s), com teto de 30 min."""
+    start = base if base > 0 else BACKOFF_BASE_SECONDS
+    return min(BACKOFF_MAX_SECONDS, start * (2 ** max(0, attempt)))
+
+
+def _other_free_runner(db: Session, task: Task, automation: Automation) -> int | None:
+    """Outra máquina da automação, online, habilitada, fora de manutenção e sem task rodando; None se não houver."""
+    try:
+        repo = TaskRepository(db)
+        linked = db.scalars(select(AutomationRunner.runner_id).where(AutomationRunner.automation_id == automation.id)).all()
+        for runner_id in linked:
+            if runner_id == task.runner_id:
+                continue
+            runner = db.get(Runner, runner_id)
+            if runner is None or runner.deleted_at is not None or not runner.enabled:
+                continue
+            if str(getattr(runner.status, "value", runner.status)) != "online" or runner_in_maintenance(runner):
+                continue
+            if repo.count_active_for_runner(runner_id) == 0:
+                return runner_id
+    except Exception:  # noqa: BLE001
+        logger.exception("Retentativa: falha ao escolher outra máquina")
+    return None
 
 
 def _skip(db: Session, task: Task, reason: str) -> None:

@@ -126,7 +126,10 @@ class CredentialHealthService:
         """Mensagem para recusar task nova, ou None se tudo certo."""
         invalid = self.invalid_credentials_for_automation(automation)
         if not invalid:
-            return None
+            # AU4: disjuntor da automação (só consulta o banco com AUTOMATION_BREAKER_FAILURES ligado)
+            from app.services.auto_protection_service import breaker_blocked_reason
+
+            return breaker_blocked_reason(self.db, getattr(automation, "id", None))
         parts = [f"Credencial '{c.label}' com {status_label(c.status)}" for c in invalid]
         return "; ".join(parts) + ". Atualize em Credenciais para voltar a executar."
 

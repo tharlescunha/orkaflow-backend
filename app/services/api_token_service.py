@@ -14,7 +14,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import NotFoundException, ValidationException
+from app.core.config import settings
 from app.models.api_token import ApiToken
+from app.models.api_token_scope import ApiTokenScope
 from app.models.user import User
 from app.services.task_rules import as_aware
 
@@ -32,7 +34,32 @@ def _hash(raw: str) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-def to_read(token: ApiToken) -> dict:
+def scope_of_token(db: Session, token_id: int) -> str:
+    """Escopo gravado do token ("full" se não há linha ou a tabela ainda não existe). Nunca levanta."""
+    try:
+        return db.scalar(select(ApiTokenScope.scope).where(ApiTokenScope.token_id == token_id)) or "full"
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        return "full"
+
+
+def scope_for_raw(db: Session, raw: str) -> str:
+    """Escopo do token pelo valor completo (usado a cada chamada de token ork_). Nunca levanta."""
+    try:
+        return (
+            db.scalar(
+                select(ApiTokenScope.scope)
+                .join(ApiToken, ApiToken.id == ApiTokenScope.token_id)
+                .where(ApiToken.token_hash == _hash(raw))
+            )
+            or "full"
+        )
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        return "full"
+
+
+def to_read(token: ApiToken, scope: str = "full") -> dict:
     now = datetime.now(UTC)
     expires_at = as_aware(token.expires_at)
     if token.revoked_at is not None:
@@ -50,6 +77,7 @@ def to_read(token: ApiToken) -> dict:
         "expires_at": token.expires_at,
         "last_used_at": token.last_used_at,
         "revoked_at": token.revoked_at,
+        "scope": scope,
     }
 
 
@@ -61,12 +89,20 @@ def list_tokens(db: Session, user_id: int) -> list[ApiToken]:
     )
 
 
-def create_token(db: Session, user: User, name: str, expires_in_days: int | None) -> tuple[ApiToken, str]:
+def create_token(
+    db: Session, user: User, name: str, expires_in_days: int | None, scope: str = "full"
+) -> tuple[ApiToken, str]:
     name = (name or "").strip()
     if not name:
         raise ValidationException("Dê um nome ao token (ex.: Claude do Tharles).")
     if expires_in_days is not None and not (1 <= expires_in_days <= 3650):
         raise ValidationException("A validade deve ser entre 1 e 3650 dias (ou sem validade).")
+
+    if scope not in ("full", "operate", "read"):
+        raise ValidationException("Escopo inválido: use full, operate ou read.")
+    max_days = int(settings.api_token_max_days or 0)
+    if max_days > 0:
+        expires_in_days = min(expires_in_days or max_days, max_days)
 
     active = [t for t in list_tokens(db, user.id) if to_read(t)["status"] == "ativo"]
     if len(active) >= MAX_ACTIVE_TOKENS_PER_USER:
@@ -83,6 +119,9 @@ def create_token(db: Session, user: User, name: str, expires_in_days: int | None
         expires_at=(datetime.now(UTC) + timedelta(days=expires_in_days)) if expires_in_days else None,
     )
     db.add(token)
+    db.flush()
+    if scope != "full":
+        db.add(ApiTokenScope(token_id=token.id, scope=scope))
     db.commit()
     db.refresh(token)
     return token, raw

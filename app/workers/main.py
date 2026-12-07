@@ -44,6 +44,53 @@ def _spawn(target, name: str, stop_event: threading.Event) -> threading.Thread:
     return thread
 
 
+LEASE_TTL_SECONDS = 60
+LEASE_RETRY_SECONDS = 10
+
+
+def _wait_for_lease(stop_event: threading.Event):
+    """ES2: com BACKGROUND_LEASE_ENABLED, espera (de reserva) até assumir a concessão. Sem a chave não faz nada."""
+    from app.core.config import settings
+
+    if not settings.background_lease_enabled:
+        return None
+    from app.core.database import SessionLocal
+    from app.services import background_state_service as bs
+
+    announced = False
+    while not stop_event.is_set():
+        db = SessionLocal()
+        try:
+            if bs.acquire_lease(db, "background", LEASE_TTL_SECONDS):
+                logger.info("Concessão do processo de fundo assumida (%s)", bs._holder())
+                return True
+        finally:
+            db.close()
+        if not announced:
+            logger.warning("Outro processo de fundo está ativo; este fica de reserva e assume se ele parar.")
+            announced = True
+        stop_event.wait(LEASE_RETRY_SECONDS)
+    return None
+
+
+def _renew_lease(stop_event: threading.Event) -> None:
+    """Renova a concessão a cada volta; se perdeu para outro processo, encerra (o supervisor externo reabre de reserva)."""
+    from app.core.config import settings
+
+    if not settings.background_lease_enabled:
+        return
+    from app.core.database import SessionLocal
+    from app.services import background_state_service as bs
+
+    db = SessionLocal()
+    try:
+        if not bs.acquire_lease(db, "background", LEASE_TTL_SECONDS):
+            logger.error("Concessão do processo de fundo perdida para outro processo; encerrando.")
+            stop_event.set()
+    finally:
+        db.close()
+
+
 def run_all_workers():
     stop_event = threading.Event()
 
@@ -57,6 +104,10 @@ def run_all_workers():
         except (ValueError, OSError):
             pass
 
+    lease = _wait_for_lease(stop_event)
+    if stop_event.is_set():
+        return
+
     targets = {
         "scheduler_runtime": run_scheduler_runtime,
         "watchdog": run_watchdog,
@@ -68,6 +119,7 @@ def run_all_workers():
     threads: dict[str, threading.Thread] = {}
     restarts = {name: 0 for name in targets}
     last_restart: dict[str, float] = {}
+    last_lease_renew = 0.0
 
     for name, target in targets.items():
         threads[name] = _spawn(target, name, stop_event)
@@ -96,6 +148,9 @@ def run_all_workers():
                 "threads_alive": {n: t.is_alive() for n, t in threads.items()},
             },
         )
+        if time.monotonic() - last_lease_renew >= 15:
+            last_lease_renew = time.monotonic()
+            _renew_lease(stop_event)
         stop_event.wait(SUPERVISE_INTERVAL_SECONDS)
 
     for thread in threads.values():
@@ -106,6 +161,15 @@ def run_all_workers():
             (heartbeat_dir() / f"{name}.json").unlink()
         except OSError:
             pass
+    if lease:
+        from app.core.database import SessionLocal
+        from app.services import background_state_service as bs
+
+        db = SessionLocal()
+        try:
+            bs.release_lease(db, "background")
+        finally:
+            db.close()
     logger.info("Workers encerrados")
 
 

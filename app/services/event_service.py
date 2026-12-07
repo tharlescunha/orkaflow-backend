@@ -46,13 +46,15 @@ TRIGGERS: list[tuple[str, str, str]] = [
     ("task_queue_wait", "Task parada na fila", "Uma task ficou na fila (sem começar) por mais tempo que o limite (ALERT_TASK_QUEUE_MINUTES, 30 min por padrão). Só vale com escopo 'qualquer'."),
     ("schedule_overdue", "Agendamento não rodou", "A automação tem agendamento ativo e passou do horário esperado sem executar (a mesma regra da tela Health). Só vale com escopo 'qualquer'."),
     ("credential_expiring", "Credencial perto de vencer", "A senha de uma credencial vence em poucos dias (padrão 7) ou já venceu, conforme a data cadastrada na credencial. Só vale com escopo 'qualquer'."),
+    ("automation_breaker", "Disjuntor da automação abriu", "A automação teve falhas técnicas seguidas (AUTOMATION_BREAKER_FAILURES) e novas tasks ficam bloqueadas por um tempo. Só vale com escopo 'qualquer'."),
+    ("runner_quarantine", "Máquina em quarentena", "A máquina teve falhas técnicas seguidas em automações diferentes (RUNNER_QUARANTINE_FAILURES) e foi colocada em manutenção. Só vale com escopo 'qualquer'."),
     ("screen_frozen", "Tela da máquina parada", "O print da máquina ficou igual por 15 minutos ou mais: a tela e o robô podem ter travado. Só vale com escopo 'qualquer'."),
 ]
 TRIGGER_LABELS = {t: label for t, label, _ in TRIGGERS}
 # Gatilhos de máquina (não têm task nem automação): só funcionam com a regra no escopo "qualquer".
 RUNNER_TRIGGERS = {"runner_offline", "screen_frozen"}
 # Alertas do sistema (F1/F2): também só no escopo "qualquer".
-SYSTEM_TRIGGERS = {"task_queue_wait", "schedule_overdue", "credential_expiring"}
+SYSTEM_TRIGGERS = {"task_queue_wait", "schedule_overdue", "credential_expiring", "automation_breaker", "runner_quarantine"}
 
 # nome, descrição, exemplo (tela e teste)
 VARIABLES: list[tuple[str, str, str]] = [

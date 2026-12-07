@@ -18,14 +18,14 @@ admin_router = APIRouter(prefix="/users", tags=["Tokens de integração"])
 @router.get("/", response_model=list[ApiTokenRead])
 def list_my_tokens(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Tokens de integração do usuário logado (o valor completo nunca volta)."""
-    return [service.to_read(t) for t in service.list_tokens(db, user.id)]
+    return [service.to_read(t, service.scope_of_token(db, t.id)) for t in service.list_tokens(db, user.id)]
 
 
 @router.post("/", response_model=ApiTokenCreated, status_code=201)
 def create_my_token(payload: ApiTokenCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Gera um token para MCP/IA/scripts. Copie o valor: ele aparece só nesta resposta."""
-    token, raw = service.create_token(db, user, payload.name, payload.expires_in_days)
-    return {**service.to_read(token), "token": raw}
+    token, raw = service.create_token(db, user, payload.name, payload.expires_in_days, payload.scope)
+    return {**service.to_read(token, payload.scope), "token": raw}
 
 
 @router.delete("/{token_id}", response_model=ApiTokenRead)
@@ -45,7 +45,7 @@ def _user_or_404(db: Session, user_id: int) -> User:
 def list_user_tokens(user_id: int, db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
     """Tokens de integração de um usuário (administrador)."""
     _user_or_404(db, user_id)
-    return [service.to_read(t) for t in service.list_tokens(db, user_id)]
+    return [service.to_read(t, service.scope_of_token(db, t.id)) for t in service.list_tokens(db, user_id)]
 
 
 @admin_router.post("/{user_id}/api-tokens", response_model=ApiTokenCreated, status_code=201)
@@ -57,8 +57,8 @@ def create_user_token(
 ):
     """Gera um token para outro usuário (administrador). Vale com as permissões desse usuário."""
     target = _user_or_404(db, user_id)
-    token, raw = service.create_token(db, target, payload.name, payload.expires_in_days)
-    return {**service.to_read(token), "token": raw}
+    token, raw = service.create_token(db, target, payload.name, payload.expires_in_days, payload.scope)
+    return {**service.to_read(token, payload.scope), "token": raw}
 
 
 @admin_router.delete("/{user_id}/api-tokens/{token_id}", response_model=ApiTokenRead)

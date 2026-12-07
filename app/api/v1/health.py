@@ -1,3 +1,4 @@
+import json
 # app/api/v1/health.py
 """GET /health
 
@@ -22,6 +23,26 @@ from app.core.database import SessionLocal
 from app.services.system_heartbeat_service import get_services_status
 
 router = APIRouter()
+
+
+def _extra_status() -> dict:
+    """Só informação (não muda o status HTTP): batimento dos serviços de fundo no banco e versão do schema."""
+    out: dict = {}
+    db = SessionLocal()
+    try:
+        from app.services import background_state_service as bs
+
+        out["background_db"] = bs.read_heartbeats(db)
+        out["schema"] = bs.schema_status(db)
+        out = json.loads(json.dumps(out, default=str))  # nunca deixa o /health falhar por valor estranho
+    except Exception:  # noqa: BLE001
+        pass
+    finally:
+        try:
+            db.close()
+        except Exception:  # noqa: BLE001
+            pass
+    return out
 
 
 @router.get("/health")
@@ -63,6 +84,7 @@ def health_check():
     else:
         overall, http_status = "ok", 200
 
+    extra = _extra_status()
     body = {
         "status": overall,
         "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -76,5 +98,6 @@ def health_check():
         },
         "last_cycle": {name: info.get("last_ok_at") for name, info in services.items()},
         "supervisor": background.get("supervisor"),
+        **extra,
     }
     return JSONResponse(status_code=http_status, content=body)

@@ -3704,3 +3704,48 @@ TAG_GUIDE.update({
         "Envio em lote das linhas do worker.log da máquina para a tela de Logs. Uso interno do worker."
     ),
 })
+
+
+GUIDE.update({
+    "GET /api/v1/ops/status": {
+        "summary": "Estado dos serviços em segundo plano, do banco e das proteções automáticas",
+        "description": (
+            "Mostra, para cada serviço (escalonador, vigia, despachante...), o último batimento gravado no banco e se "
+            "está `ok`, `stale` (parado) ou `unknown`; a versão do banco (`ok`, `behind` = faltam migrações, `unknown`); "
+            "e os disjuntores/quarentenas abertos. " + _BEARER
+        ),
+        "example_response": {"background": {"watchdog": {"status": "ok"}}, "schema": {"status": "ok"}, "protections": {"open": []}},
+    },
+    "GET /api/v1/ops/protections": {
+        "summary": "Disjuntores e quarentenas abertos pelo sistema",
+        "description": (
+            "Lista o que o sistema bloqueou sozinho: automação com disjuntor aberto (falhas técnicas seguidas) e máquina "
+            "em quarentena. Os recursos só agem se `AUTOMATION_BREAKER_FAILURES` / `RUNNER_QUARANTINE_FAILURES` estiverem ligados. "
+            + _BEARER
+        ),
+        "example_response": {"breaker_enabled": True, "quarantine_enabled": False, "items": []},
+    },
+    "POST /api/v1/ops/protections/{kind}/{target_id}/release": {
+        "summary": "Libera um disjuntor ou uma quarentena",
+        "description": (
+            "Só administrador. `kind` = `breaker` (id da automação) ou `quarantine` (id da máquina; tira do modo "
+            "manutenção). Fica na auditoria. " + _BEARER
+        ),
+        "example_response": {"ok": True, "released": True},
+    },
+    "GET /api/v1/ops/errors/grouped": {
+        "summary": "Erros agrupados por assinatura",
+        "description": (
+            "Agrupa os erros dos últimos `days` (1 a 30, padrão 7) pela mesma falha (tipo + mensagem sem números e "
+            "caminhos), com contagem, tasks e automações afetadas e uma amostra. " + _BEARER
+        ),
+        "example_response": {"days": 7, "truncated": False, "groups": [{"signature": "TimeoutError: # segundos", "count": 12, "tasks": 9}]},
+    },
+    "GET /api/v1/ops/runner-health": {
+        "summary": "Saúde das máquinas (disco, chaves ligadas, início do worker)",
+        "description": "Dados que o worker informa no batimento. Máquina sem worker novo não aparece. " + _BEARER,
+        "example_response": {"items": [{"runner_id": 1, "disk_free_gb": 40.2, "disk_low": False, "optional_flags": []}]},
+    },
+})
+
+TAG_GUIDE.setdefault("Operação", "Estado dos serviços em segundo plano, proteções automáticas, erros agrupados e saúde das máquinas.")

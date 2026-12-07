@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends
 
-from app.api.deps import block_viewer_writes, get_current_user, module_permission_guard
+from app.api.deps import block_viewer_writes, get_current_user, module_permission_guard, token_scope_guard
 from app.core.config import settings
 
 from app.api.v1.health import router as health_router
@@ -25,6 +25,7 @@ from app.api.v1.releases import public_router as releases_public_router
 from app.api.v1.releases import router as releases_router
 from app.api.v1.dashboard import router as dashboard_router
 from app.api.v1.maintenance import router as maintenance_router
+from app.api.v1.ops import router as ops_router
 
 from app.api.v1.worker_registration import router as worker_registration_router
 from app.api.v1.worker_auth import router as worker_auth_router
@@ -70,7 +71,7 @@ public_router.include_router(releases_public_router)
 
 protected_router = APIRouter(
     # block_viewer_writes já inclui o login (get_current_user) e barra alteração de quem tem perfil só de leitura.
-    dependencies=[Depends(get_current_user), Depends(block_viewer_writes), Depends(module_permission_guard)]
+    dependencies=[Depends(get_current_user), Depends(block_viewer_writes), Depends(module_permission_guard), Depends(token_scope_guard)]
 )
 protected_router.include_router(users_router)
 protected_router.include_router(repositories_router)
@@ -101,6 +102,7 @@ protected_router.include_router(settings_router)
 protected_router.include_router(sync_router)
 protected_router.include_router(dbstatus_router)
 protected_router.include_router(api_tokens_router)
+protected_router.include_router(ops_router)
 protected_router.include_router(user_api_tokens_router)
 
 worker_router = APIRouter()

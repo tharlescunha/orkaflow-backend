@@ -67,6 +67,30 @@ class Settings(BaseSettings):
     # F1: alerta de task parada na fila (evento "Task parada na fila"). 0 desliga. Sem regra de evento ativa nada é enviado.
     alert_task_queue_minutes: int = Field(30, alias="ALERT_TASK_QUEUE_MINUTES", ge=0)
 
+    # ES2: concessão de processo único para os serviços de fundo. Desligado = como sempre (todo processo roda).
+    # Ligado: só um processo `app.workers.main` roda por vez; o outro fica de reserva e assume se o primeiro cair.
+    background_lease_enabled: bool = Field(False, alias="BACKGROUND_LEASE_ENABLED")
+    # ES3: com a chave ligada a API se recusa a subir com o banco numa migração anterior à do código. Padrão: só avisa no log.
+    schema_check_strict: bool = Field(False, alias="SCHEMA_CHECK_STRICT")
+
+    # AU1: retentativa inteligente. Desligado = como sempre (atraso fixo, qualquer erro, máquina qualquer).
+    # Ligado: erro de negócio/validação não retenta; o atraso dobra a cada tentativa (teto de 30 min) e a nova tentativa
+    # prefere outra máquina livre da automação.
+    smart_retry: bool = Field(False, alias="SMART_RETRY")
+    # ES5: espera máxima por um lock no SQL Server (ms) em cada conexão; 0 = como sempre foi (espera sem limite).
+    db_lock_timeout_ms: int = Field(0, alias="DB_LOCK_TIMEOUT_MS")
+    # SG1: teto de validade (dias) para tokens de integração NOVOS; 0 = sem teto (como sempre foi).
+    api_token_max_days: int = Field(0, alias="API_TOKEN_MAX_DAYS")
+
+    # AU4: disjuntor por automação. 0 = desligado (padrão). N falhas técnicas seguidas bloqueiam tasks novas por
+    # AUTOMATION_BREAKER_COOLDOWN_MINUTES; depois passa uma tentativa e, se der certo, fecha sozinho.
+    automation_breaker_failures: int = Field(0, alias="AUTOMATION_BREAKER_FAILURES", ge=0)
+    automation_breaker_cooldown_minutes: int = Field(60, alias="AUTOMATION_BREAKER_COOLDOWN_MINUTES", ge=1)
+    # AU3: quarentena automática de máquina. 0 = desligada (padrão). N falhas técnicas seguidas em automações diferentes
+    # dentro de RUNNER_QUARANTINE_MINUTES colocam a máquina em manutenção; a volta é manual.
+    runner_quarantine_failures: int = Field(0, alias="RUNNER_QUARANTINE_FAILURES", ge=0)
+    runner_quarantine_minutes: int = Field(30, alias="RUNNER_QUARANTINE_MINUTES", ge=1)
+
     # M5: foreground paralelo por SESSÃO do Windows. Desligado (padrão) = 1 foreground por máquina (host), como sempre.
     # Ligado: runners do mesmo host com usuário do Windows (os_user) diferente contam separado. Só serve em Windows Server
     # com sessões RDP simultâneas licenciadas, um worker por sessão (ver docs, seção M5).

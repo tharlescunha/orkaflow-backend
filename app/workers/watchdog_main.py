@@ -237,6 +237,33 @@ def _ops_alerts(db, logger):
             logger.exception("Falha nos alertas operacionais (%s)", name)
 
 
+# AU3/AU4: disjuntor por automação e quarentena de máquina (ambos desligados por padrão; ver auto_protection_service).
+PROTECTION_INTERVAL_SECONDS = 60
+_last_protection = 0.0
+
+
+def _auto_protections(db, logger):
+    global _last_protection
+    from app.services import auto_protection_service as ap
+
+    if not (ap.breaker_enabled() or ap.quarantine_enabled()):
+        return
+    now = time.monotonic()
+    if now - _last_protection < PROTECTION_INTERVAL_SECONDS:
+        return
+    _last_protection = now
+    service = ap.AutoProtectionService(db)
+    for name in ("evaluate_breakers", "evaluate_quarantines"):
+        try:
+            changed = getattr(service, name)()
+            db.commit()
+            if changed:
+                logger.warning("proteções automáticas (%s): %s", name, changed)
+        except Exception:
+            db.rollback()
+            logger.exception("Falha nas proteções automáticas (%s)", name)
+
+
 def _cycle(db, logger):
     _purge_runner_logs(db, logger)
     _purge_old_screenshots(db, logger)
@@ -266,6 +293,7 @@ def _cycle(db, logger):
 
     _sweep_queue_orphans(db, logger)
     _ops_alerts(db, logger)
+    _auto_protections(db, logger)
 
     # P5 por último: rede lenta no Graph nunca atrasa o que o watchdog já faz.
     _poll_input_triggers(db, logger)

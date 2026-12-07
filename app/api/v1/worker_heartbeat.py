@@ -17,8 +17,10 @@ router = APIRouter(prefix="/worker/heartbeat", tags=["Worker Heartbeat"])
 
 @router.post("/", response_model=WorkerHeartbeatResponse)
 def worker_heartbeat(payload: WorkerHeartbeatRequest, db: Session = Depends(get_db)):
+    from app.core.db_retry import retry_on_deadlock
+
     service = WorkerService(db)
-    return service.heartbeat(payload)
+    return retry_on_deadlock(lambda: service.heartbeat(payload), on_retry=db.rollback)
 
 
 @router.post("/rotate-token", response_model=WorkerRotateTokenResponse)
