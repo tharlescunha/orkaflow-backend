@@ -6,7 +6,7 @@ Por padrão só mostra quantos seriam limpos (prévia). Para limpar de verdade u
     .venv\\Scripts\\python.exe scripts\\limpar_prints.py --dias 3 --executar
     .venv\\Scripts\\python.exe scripts\\limpar_prints.py --dias 3 --executar --lotes 50
 
-Cada lote tem 200 linhas, com pausa e um commit por lote; --lotes limita quantos lotes por execução (até 50).
+Cada lote tem 50 linhas, com pausa e um commit por lote; --lotes limita quantos lotes por execução (até 50).
 Rode fora do horário de pico em uma base grande; pode ser repetido até a prévia chegar a zero.
 """
 import argparse

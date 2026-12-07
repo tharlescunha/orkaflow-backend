@@ -3,6 +3,7 @@
 from sqlalchemy import Enum, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.text_masking import mask_secrets_on_save
 from app.domain.enums import TaskLogLevel, TaskLogSource
 from app.models.base import Base, BaseModelMixin, TimestampMixin
 
@@ -35,4 +36,7 @@ class TaskLog(Base, BaseModelMixin, TimestampMixin):
     event_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
 
     task = relationship("Task", back_populates="logs")
+
+
+mask_secrets_on_save(TaskLog, ("message",))
     

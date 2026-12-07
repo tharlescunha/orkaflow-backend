@@ -111,3 +111,197 @@ def clear_old_screenshots(
         "batches": batches,
         "finished": finished,
     }
+
+
+# ----------------------------------------------------------------------- tokens do Git em mensagens antigas (S12)
+URL_WITH_USERINFO_LIKE = "%://%@%"
+ALREADY_MASKED_LIKE = "%://***@%"
+
+
+def _has_unmasked_userinfo(column):
+    """URL com usuário/token que ainda não foi mascarada (a mascarada, `://***@`, não conta de novo)."""
+    return column.like(URL_WITH_USERINFO_LIKE) & ~column.like(ALREADY_MASKED_LIKE)
+
+
+def _count_like(db: Session, column) -> int:
+    return int(db.scalar(select(func.count()).select_from(column.class_).where(_has_unmasked_userinfo(column))) or 0)
+
+
+def preview_old_tokens(db: Session) -> dict:
+    """Quantas mensagens antigas parecem ter usuário:token numa URL (tasks e erros; os logs vão junto das tasks achadas)."""
+    from app.models.task import Task
+
+    return {
+        "tasks": _count_like(db, Task.final_message),
+        "task_errors_message": _count_like(db, TaskError.message),
+        "task_errors_stacktrace": _count_like(db, TaskError.stacktrace),
+    }
+
+
+def mask_old_tokens(db: Session, *, max_batches: int = DEFAULT_MAX_BATCHES, pause_seconds: float = PAUSE_BETWEEN_BATCHES_SECONDS) -> dict:
+    """Troca `usuário:token@` por `***@` nas mensagens já gravadas. Só altera quem de fato muda; lotes pequenos, um commit por lote.
+
+    Cobre tasks.final_message, task_errors.message/stacktrace e os task_logs das tasks achadas (busca por task_id, que é
+    indexado: varrer os 18 milhões de logs por texto pesaria no banco).
+    """
+    from app.core.text_masking import mask_url_credentials
+    from app.models.task import Task
+    from app.models.task_log import TaskLog
+
+    max_batches = max(1, min(int(max_batches), HARD_MAX_BATCHES))
+    masked = {"tasks": 0, "task_errors": 0, "task_logs": 0}
+    batches = 0
+    finished = True
+
+    last_id = 0
+    while True:
+        if batches >= max_batches:
+            finished = False
+            break
+        rows = db.execute(
+            select(Task.id, Task.final_message)
+            .where(Task.id > last_id, _has_unmasked_userinfo(Task.final_message))
+            .order_by(Task.id)
+            .limit(BATCH_SIZE)
+        ).all()
+        if not rows:
+            break
+        task_ids = []
+        for task_id, message in rows:
+            new = mask_url_credentials(message)
+            if new != message:
+                db.execute(update(Task).where(Task.id == task_id).values(final_message=new))
+                masked["tasks"] += 1
+            task_ids.append(task_id)
+        for log_id, text in db.execute(
+            select(TaskLog.id, TaskLog.message).where(TaskLog.task_id.in_(task_ids), _has_unmasked_userinfo(TaskLog.message))
+        ).all():
+            new = mask_url_credentials(text)
+            if new != text:
+                db.execute(update(TaskLog).where(TaskLog.id == log_id).values(message=new))
+                masked["task_logs"] += 1
+        db.commit()
+        batches += 1
+        last_id = rows[-1][0]
+        if len(rows) < BATCH_SIZE:
+            break
+        if pause_seconds:
+            time.sleep(pause_seconds)
+
+    last_id = 0
+    while True:
+        if batches >= max_batches:
+            finished = False
+            break
+        rows = db.execute(
+            select(TaskError.id, TaskError.message, TaskError.stacktrace)
+            .where(
+                TaskError.id > last_id,
+                _has_unmasked_userinfo(TaskError.message) | _has_unmasked_userinfo(TaskError.stacktrace),
+            )
+            .order_by(TaskError.id)
+            .limit(BATCH_SIZE)
+        ).all()
+        if not rows:
+            break
+        for error_id, message, stacktrace in rows:
+            new_message, new_trace = mask_url_credentials(message), mask_url_credentials(stacktrace)
+            if new_message != message or new_trace != stacktrace:
+                db.execute(update(TaskError).where(TaskError.id == error_id).values(message=new_message, stacktrace=new_trace))
+                masked["task_errors"] += 1
+        db.commit()
+        batches += 1
+        last_id = rows[-1][0]
+        if len(rows) < BATCH_SIZE:
+            break
+        if pause_seconds:
+            time.sleep(pause_seconds)
+
+    if any(masked.values()):
+        logger.info("Tokens do Git mascarados em mensagens antigas: %s (%s lote(s))", masked, batches)
+    return {**masked, "batches": batches, "finished": finished}
+
+
+# ------------------------------------------------------------------------- logs antigos das tasks (D3)
+MIN_LOG_RETENTION_DAYS = 30
+LOG_TASKS_PER_BATCH = 5
+
+
+def _validate_log_days(days: int) -> int:
+    days = int(days)
+    if days < MIN_LOG_RETENTION_DAYS:
+        raise ValueError(f"Guarde pelo menos {MIN_LOG_RETENTION_DAYS} dias de logs de task.")
+    return days
+
+
+def preview_old_task_logs(db: Session, days: int) -> dict:
+    """Quantas tasks terminadas há mais de `days` dias ainda têm logs. Só conta tasks (a tabela de logs é grande demais para contar linhas)."""
+    from sqlalchemy import exists
+
+    from app.models.task import Task
+    from app.models.task_log import TaskLog
+
+    days = _validate_log_days(days)
+    cutoff = _cutoff(days)
+    total = int(
+        db.scalar(
+            select(func.count()).select_from(Task).where(Task.finished_at < cutoff, exists().where(TaskLog.task_id == Task.id))
+        )
+        or 0
+    )
+    return {"retention_days": days, "cutoff": cutoff, "tasks_with_old_logs": total}
+
+
+def purge_old_task_logs(
+    db: Session,
+    days: int,
+    *,
+    max_batches: int = DEFAULT_MAX_BATCHES,
+    pause_seconds: float = PAUSE_BETWEEN_BATCHES_SECONDS,
+) -> dict:
+    """Apaga os logs das tasks terminadas há mais de `days` dias. A task, o erro e o resultado ficam; só as linhas de log saem.
+
+    Anda por task (poucas por lote) e apaga pelo task_id, que é indexado: nunca varre a tabela inteira de logs. Cada lote é um
+    commit; desligado por padrão no processo de segundo plano (MAINTENANCE_TASK_LOGS_RETENTION_DAYS=0).
+    """
+    from sqlalchemy import delete, exists
+
+    from app.models.task import Task
+    from app.models.task_log import TaskLog
+
+    days = _validate_log_days(days)
+    max_batches = max(1, min(int(max_batches), HARD_MAX_BATCHES))
+    cutoff = _cutoff(days)
+
+    tasks_cleaned = 0
+    rows_deleted = 0
+    batches = 0
+    finished = False
+    while batches < max_batches:
+        task_ids = db.scalars(
+            select(Task.id)
+            .where(Task.finished_at < cutoff, exists().where(TaskLog.task_id == Task.id))
+            .order_by(Task.id)
+            .limit(LOG_TASKS_PER_BATCH)
+        ).all()
+        if not task_ids:
+            finished = True
+            break
+        result = db.execute(delete(TaskLog).where(TaskLog.task_id.in_(task_ids)))
+        db.commit()
+        rows_deleted += max(int(result.rowcount or 0), 0)
+        tasks_cleaned += len(task_ids)
+        batches += 1
+        if pause_seconds:
+            time.sleep(pause_seconds)
+
+    if rows_deleted:
+        logger.info("Logs de task apagados: %s linhas de %s tasks (mais velhas que %s dias, %s lote(s))", rows_deleted, tasks_cleaned, days, batches)
+    return {
+        "retention_days": days,
+        "cutoff": cutoff,
+        "tasks_cleaned": tasks_cleaned,
+        "rows_deleted": rows_deleted,
+        "batches": batches,
+        "finished": finished,
+    }

@@ -1351,6 +1351,27 @@ GUIDE.update({
         ),
         "example_response": {"retention_days": 3, "cutoff": "2026-12-01T14:00:00Z", "cleared": 2000, "batches": 10, "finished": False},
     },
+    "GET /api/v1/maintenance/task-logs/preview": {
+        "summary": "Prévia da retenção de logs de tasks antigas",
+        "description": (
+            "Só administrador. Conta quantas tasks terminadas há mais de `days` dias (padrão e mínimo 30) ainda têm "
+            "linhas de log. Não altera nada; conta tasks, não linhas, porque a tabela de logs é grande demais. " + _BEARER
+        ),
+        "example_response": {"retention_days": 60, "cutoff": "2026-10-08T14:00:00Z", "tasks_with_old_logs": 5200},
+    },
+    "POST /api/v1/maintenance/task-logs/purge": {
+        "summary": "Apaga os logs de tasks antigas",
+        "description": (
+            "Só administrador. Apaga as linhas de log das tasks terminadas há mais de `days` dias (padrão e mínimo 30); "
+            "a task, o erro e o resultado continuam. NÃO TEM VOLTA. Anda 5 tasks por lote, no máximo `max_batches` por "
+            "chamada (padrão 10, até 50); `finished=false` diz que ainda sobrou. Fica na auditoria. A limpeza automática "
+            "em segundo plano é separada e vem desligada (`MAINTENANCE_TASK_LOGS_RETENTION_DAYS`). " + _BEARER
+        ),
+        "example_response": {
+            "retention_days": 60, "cutoff": "2026-10-08T14:00:00Z", "tasks_cleaned": 50, "rows_deleted": 18000,
+            "batches": 10, "finished": False,
+        },
+    },
     "GET /api/v1/automations/{automation_id}/diagnosis": {
         "summary": "Diagnóstico: por que a automação não rodou",
         "description": (

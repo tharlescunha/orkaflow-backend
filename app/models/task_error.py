@@ -1,6 +1,7 @@
 from sqlalchemy import Boolean, Enum, ForeignKey, LargeBinary, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.text_masking import mask_secrets_on_save
 from app.domain.enums import ErrorCategory, TaskLogSource
 from app.models.base import Base, BaseModelMixin, TimestampMixin
 
@@ -68,3 +69,5 @@ class TaskError(Base, BaseModelMixin, TimestampMixin):
 
         return base64.b64encode(self.error_screenshot).decode("ascii")
     
+
+mask_secrets_on_save(TaskError, ("message", "stacktrace"))

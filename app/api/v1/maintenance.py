@@ -28,6 +28,55 @@ class ScreenshotClearRead(OrkaBaseSchema):
     finished: bool
 
 
+class TaskLogsPreviewRead(OrkaBaseSchema):
+    retention_days: int
+    cutoff: datetime
+    tasks_with_old_logs: int
+
+
+class TaskLogsPurgeRead(OrkaBaseSchema):
+    retention_days: int
+    cutoff: datetime
+    tasks_cleaned: int
+    rows_deleted: int
+    batches: int
+    finished: bool
+
+
+@router.get("/task-logs/preview", response_model=TaskLogsPreviewRead)
+def preview_task_logs(
+    days: int = Query(maintenance_service.MIN_LOG_RETENTION_DAYS, ge=1, le=3650), db: Session = Depends(get_db)
+):
+    """Quantas tasks terminadas há mais de `days` dias ainda têm logs. Só conta; não altera nada."""
+    try:
+        return maintenance_service.preview_old_task_logs(db, days)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/task-logs/purge", response_model=TaskLogsPurgeRead)
+def purge_task_logs(
+    days: int = Query(maintenance_service.MIN_LOG_RETENTION_DAYS, ge=1, le=3650),
+    max_batches: int = Query(maintenance_service.DEFAULT_MAX_BATCHES, ge=1, le=maintenance_service.HARD_MAX_BATCHES),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    """Apaga os logs das tasks terminadas há mais de `days` dias (mínimo 30). A task e o erro ficam. Não tem volta."""
+    try:
+        result = maintenance_service.purge_old_task_logs(db, days, max_batches=max_batches)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    record_safely(
+        db,
+        entity_name="task_log",
+        action="purge_task_logs",
+        actor_user_id=current_user.id,
+        description=f"Logs de tasks com mais de {days} dias apagados: {result['rows_deleted']} linhas de {result['tasks_cleaned']} tasks.",
+        metadata={"days": days, "rows_deleted": result["rows_deleted"], "tasks_cleaned": result["tasks_cleaned"], "finished": result["finished"]},
+    )
+    return result
+
+
 @router.get("/screenshots/preview", response_model=ScreenshotPreviewRead)
 def preview_screenshots(days: int = Query(3, ge=1, le=3650), db: Session = Depends(get_db)):
     """Quantos prints de erro com mais de `days` dias seriam limpos. Só conta; não altera nada."""

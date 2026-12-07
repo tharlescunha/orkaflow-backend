@@ -4,6 +4,7 @@ from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Tex
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.domain.enums import ExecutionMode, TaskStatus
+from app.core.text_masking import mask_secrets_on_save
 from app.models.base import Base, BaseModelMixin, TimestampMixin
 
 
@@ -97,3 +98,6 @@ class Task(Base, BaseModelMixin, TimestampMixin):
         cascade="all, delete-orphan",
     )
     
+
+
+mask_secrets_on_save(Task, ("final_message",))
