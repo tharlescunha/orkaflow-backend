@@ -363,6 +363,27 @@ Substitui o "não feito" da rodada anterior. O desenho seguro que estava descrit
 - Código: `app/services/long_poll.py`, `app/api/v1/worker_tasks.py`, `app/schemas/worker.py`; worker `app/runtime/long_poll.py`, `main.py`, `task_client.py`. Testes: `tests/test_long_poll.py` (8 no backend, 7 no worker).
 - **Falta:** ligar o backend com valores baixos (`LONG_POLL_MAX_SECONDS=15`, `LONG_POLL_MAX_WAITERS=10`), ligar uma máquina e medir: tempo entre disparar a task e o início, e uso de threads/conexões do banco. Atenção ao número de máquinas ociosas: cada uma ocupa uma vaga; com mais máquinas que vagas, as excedentes voltam ao comportamento normal.
 
-## P5 (nova ideia, não implementada): conexão por usuário com permissão delegada
+## P5 — Gatilhos de entrada: e-mail do Outlook e arquivo do SharePoint (08/12/2026): pronto, parado até a TI liberar o acesso
 
-Em vez de um aplicativo com acesso a todas as caixas e a todo o SharePoint (que exige a TI conceder permissão de aplicativo), cada pessoa clica em **Conectar** no Regente, entra com a própria conta Microsoft e autoriza o acesso só ao que ela mesma vê (permissão **delegada**). O robô daquela automação usa o acesso dessa pessoa. Ver a análise na conversa de 07/12/2026: depende de um registro de aplicativo no Entra (uma vez) e da política de consentimento do tenant, não de dar acesso total.
+Decisão de 08/12/2026: construir tudo agora, no desenho de **permissão de aplicativo**, e pedir à TI só no fim, depois de publicado. A configuração fica toda em variável de ambiente do servidor. (A ideia de conexão por usuário, com permissão delegada, fica como evolução futura, abaixo.)
+
+**Como funciona**
+- Em **Automação → Gatilhos de entrada** (só administrador) cadastra-se: tipo `mail` (caixa do Outlook) ou `sharepoint` (site e pasta), com filtros opcionais (remetente, assunto ou nome do arquivo).
+- Um verificador no watchdog (a cada `GRAPH_POLL_SECONDS`, padrão 60, mínimo 30) lê o que chegou **depois** da criação do gatilho (o primeiro ciclo só fixa a marca d'água; **não importa histórico**).
+- Cada e-mail/arquivo novo vira um item da fila da automação (P6), com assunto, remetente, data, link e `message_id` (ou nome, tamanho e link do arquivo) no `payload`, e o robô lê com `maestro.queue`. Se não houver outra task por começar, uma task é criada para consumir a fila. Se a criação falhar (automação inativa, credencial inválida), os itens ficam na fila, o motivo aparece no gatilho e a criação é tentada de novo no ciclo seguinte.
+- Sem repetição: item com a mesma referência já existente na fila da automação (em qualquer situação) não entra de novo; a marca d'água só avança.
+- **Testar acesso** (botão e `POST /input-triggers/{id}/test`): lê as últimas 24 h sem enfileirar nada nem mexer na marca d'água; é o jeito de a TI/usuário validar a permissão.
+
+**O que a TI precisa entregar (depois de publicado)**
+1. Registro de aplicativo no Microsoft Entra com permissão de **aplicativo** do Microsoft Graph: `Mail.Read` (e-mail) e/ou `Sites.Read.All` ou `Files.Read.All` (SharePoint), com consentimento de administrador. Recomendado pedir à TI que restrinja o aplicativo às caixas e aos sites necessários (política de acesso de aplicativo do Exchange; para sites, `Sites.Selected`).
+2. Segredo do aplicativo (guardado só no servidor).
+3. No ambiente do processo dos workers e da API: `GRAPH_TENANT_ID`, `GRAPH_CLIENT_ID`, `GRAPH_CLIENT_SECRET` (e, se quiser, `GRAPH_POLL_SECONDS`). Reiniciar os serviços. Sem essas três variáveis nada roda e nada muda; a tela avisa que está aguardando a TI.
+
+**Segurança e isolamento**
+- Só leitura; o segredo nunca é gravado no banco nem aparece em mensagem de erro, log ou resposta da API.
+- Tabela nova `input_triggers` (migração `c8e0f2a4b6d8`, depois da `b7d9f1a3c5e7`); nenhuma tabela existente muda. Rotas só para administrador, com auditoria.
+- O verificador roda por último no ciclo do watchdog; erro de um gatilho fica nele (`last_error`) e não afeta os outros nem o watchdog. Limite de 50 itens por gatilho por ciclo (o resto vem no seguinte).
+- Limites honestos: só lê a **caixa de entrada** (não subpastas) e só **arquivos diretamente na pasta** indicada (não em subpastas); anexos de e-mail não são baixados (o robô recebe o link e o `message_id`); arquivo recriado com o mesmo identificador não dispara de novo. Funciona só com o acesso real da TI: **nada disso foi testado contra o Microsoft real**, só contra um Graph simulado.
+- Código: `app/models/input_trigger.py`, `app/services/graph_client.py`, `app/services/input_trigger_service.py`, `app/api/v1/input_triggers.py`, `app/workers/watchdog_main.py`; front: `automation-triggers-page.tsx` e `services/api/input-triggers.ts`. Testes: `tests/test_input_triggers.py` (13). Backend 583 OK; front: tipos e lint limpos (tela não aberta no navegador).
+
+**Evolução futura (opcional): conexão por usuário.** Em vez do aplicativo com acesso amplo, cada pessoa clicaria em "Conectar" e autorizaria só o que ela mesma vê (permissão delegada). Exige tela de login/consentimento e guardar o token de renovação de cada pessoa; o robô age como ela e a conexão cai se ela sair da empresa. Fica para quando alguém precisar.

@@ -22,6 +22,7 @@ from app.models.schedule import Schedule
 from app.models.task import Task
 from app.models.task_error import TaskError
 from app.models.task_attachment import TaskAttachment
+from app.models.input_trigger import InputTrigger
 from app.models.queue_item import QueueItem
 from app.models.runner_token_state import RunnerTokenState
 from app.models.task_item import TaskItem
@@ -67,6 +68,7 @@ __all__ = [
     "TaskLog",
     "TaskError",
     "TaskAttachment",
+    "InputTrigger",
     "QueueItem",
     "RunnerTokenState",
     "TaskItem",

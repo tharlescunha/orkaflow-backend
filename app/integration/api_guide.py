@@ -1878,6 +1878,46 @@ GUIDE.update({
         ),
         "example_response": _TASK_EXAMPLE,
     },
+    "GET /api/v1/input-triggers/status": {
+        "summary": "Diz se o acesso ao Microsoft Graph está configurado no servidor",
+        "description": (
+            "Gatilhos de entrada (e-mail do Outlook / arquivo do SharePoint). Só administrador. Precisa de GRAPH_TENANT_ID, GRAPH_CLIENT_ID e GRAPH_CLIENT_SECRET no servidor (aplicativo da TI).\n\n" + _BEARER
+        ),
+        "example_response": {"graph_configured": True, "poll_seconds": 60},
+    },
+    "GET /api/v1/input-triggers": {
+        "summary": "Lista os gatilhos de entrada (filtro opcional automation_id)",
+        "description": (
+            "Cada gatilho mostra a última leitura (`last_checked_at`) e o último erro (`last_error`). Só administrador. Precisa de GRAPH_TENANT_ID, GRAPH_CLIENT_ID e GRAPH_CLIENT_SECRET no servidor (aplicativo da TI).\n\n" + _BEARER
+        ),
+    },
+    "POST /api/v1/input-triggers": {
+        "summary": "Cria um gatilho: e-mail novo ou arquivo novo vira item da fila e dispara uma task",
+        "description": (
+            "`kind` = `mail` (informe `mailbox`) ou `sharepoint` (informe `site_id` e, se quiser, `folder_path`). `sender_contains` e `subject_contains` filtram (no SharePoint, `subject_contains` filtra o nome do arquivo). O gatilho só olha o que chegar **depois** de criado (não importa histórico). Cada item vai para a fila da automação (P6) com os dados da mensagem/arquivo no `payload`, e uma task é criada se não houver outra por começar. Só administrador. Precisa de GRAPH_TENANT_ID, GRAPH_CLIENT_ID e GRAPH_CLIENT_SECRET no servidor (aplicativo da TI).\n\n" + _BEARER
+        ),
+        "example_request": {"automation_id": 12, "kind": "mail", "name": "Caixa fiscal", "mailbox": "fiscal@empresa.com.br", "sender_contains": "@cliente.com", "subject_contains": "pedido"},
+        "example_response": {"id": 3, "automation_id": 12, "kind": "mail", "name": "Caixa fiscal", "active": True, "needs_task": False, "last_error": None},
+    },
+    "PATCH /api/v1/input-triggers/{trigger_id}": {
+        "summary": "Altera ou desativa um gatilho",
+        "description": (
+            "Trocar caixa, site ou pasta recomeça a leitura de agora (sem importar histórico). Só administrador. Precisa de GRAPH_TENANT_ID, GRAPH_CLIENT_ID e GRAPH_CLIENT_SECRET no servidor (aplicativo da TI).\n\n" + _BEARER
+        ),
+    },
+    "DELETE /api/v1/input-triggers/{trigger_id}": {
+        "summary": "Apaga um gatilho",
+        "description": (
+            "Itens que ele já colocou na fila permanecem. Só administrador. Precisa de GRAPH_TENANT_ID, GRAPH_CLIENT_ID e GRAPH_CLIENT_SECRET no servidor (aplicativo da TI).\n\n" + _BEARER
+        ),
+    },
+    "POST /api/v1/input-triggers/{trigger_id}/test": {
+        "summary": "Testa o acesso: lê as últimas 24 h do local vigiado sem enfileirar nada",
+        "description": (
+            "Serve para a TI/usuário validar a permissão do aplicativo. Devolve `ok`, uma mensagem e até 3 itens de amostra. Só administrador. Precisa de GRAPH_TENANT_ID, GRAPH_CLIENT_ID e GRAPH_CLIENT_SECRET no servidor (aplicativo da TI).\n\n" + _BEARER
+        ),
+        "example_response": {"ok": True, "message": "Acesso funcionando. Últimas 24 h: 4 item(ns), 2 dentro do filtro.", "amostra": []},
+    },
     "POST /api/v1/automations/{automation_id}/queue": {
         "summary": "Colocar itens na fila de entrada da automação",
         "description": (

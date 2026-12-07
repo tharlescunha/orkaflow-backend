@@ -159,6 +159,33 @@ def _alert_offline_runners(db, logger):
         logger.exception("Falha ao avisar máquinas offline")
 
 
+# P5: gatilhos de entrada (e-mail/SharePoint). Só roda com GRAPH_* configurado; no máximo uma volta a cada
+# GRAPH_POLL_SECONDS (mínimo 30). Erro nunca derruba o ciclo do watchdog.
+_last_input_poll = 0.0
+
+
+def _poll_input_triggers(db, logger):
+    global _last_input_poll
+    from app.core.config import settings
+
+    if not (settings.graph_tenant_id and settings.graph_client_id and settings.graph_client_secret):
+        return
+    now = time.monotonic()
+    if now - _last_input_poll < max(30, int(settings.graph_poll_seconds or 60)):
+        return
+    _last_input_poll = now
+    try:
+        from app.api.v1.input_triggers import build_graph
+        from app.services.input_trigger_service import InputTriggerService
+
+        result = InputTriggerService(db).poll_all(build_graph())
+        if result.get("added"):
+            logger.info("gatilhos de entrada: itens novos=%s", result["added"])
+    except Exception:
+        db.rollback()
+        logger.exception("Falha no ciclo dos gatilhos de entrada")
+
+
 def _cycle(db, logger):
     _purge_runner_logs(db, logger)
     _purge_old_screenshots(db, logger)
@@ -185,6 +212,9 @@ def _cycle(db, logger):
             orphan_recovered,
             no_worker_failed,
         )
+
+    # P5 por último: rede lenta no Graph nunca atrasa o que o watchdog já faz.
+    _poll_input_triggers(db, logger)
 
 
 def run_watchdog(interval_seconds: int = 10, stop_event: threading.Event | None = None):

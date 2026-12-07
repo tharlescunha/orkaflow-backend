@@ -12,6 +12,7 @@ from app.api.v1.runners import router as runners_router
 from app.api.v1.bots import router as bots_router
 from app.api.v1.bot_versions import router as bot_versions_router
 from app.api.v1.automations import router as automations_router
+from app.api.v1.input_triggers import router as input_triggers_router
 from app.api.v1.queue import router as queue_router
 from app.api.v1.automation_health import router as automation_health_router
 from app.api.v1.schedules import router as schedules_router
@@ -78,6 +79,7 @@ protected_router.include_router(bots_router)
 protected_router.include_router(bot_versions_router)
 protected_router.include_router(automations_router)
 protected_router.include_router(queue_router)
+protected_router.include_router(input_triggers_router)
 protected_router.include_router(automation_health_router)
 protected_router.include_router(schedules_router)
 protected_router.include_router(tasks_router)

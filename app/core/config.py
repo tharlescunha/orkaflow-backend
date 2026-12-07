@@ -69,6 +69,12 @@ class Settings(BaseSettings):
     long_poll_max_seconds: int = Field(0, alias="LONG_POLL_MAX_SECONDS")
     long_poll_max_waiters: int = Field(10, alias="LONG_POLL_MAX_WAITERS")
 
+    # P5: acesso de leitura ao Microsoft Graph (aplicativo registrado pela TI). Vazios = gatilhos de e-mail/SharePoint parados.
+    graph_tenant_id: str | None = Field(None, alias="GRAPH_TENANT_ID")
+    graph_client_id: str | None = Field(None, alias="GRAPH_CLIENT_ID")
+    graph_client_secret: str | None = Field(None, alias="GRAPH_CLIENT_SECRET")
+    graph_poll_seconds: int = Field(60, alias="GRAPH_POLL_SECONDS")
+
     # S6: CSP frame-ancestors (origens do painel) e HSTS (só em resposta HTTPS). Desligado = nada muda.
     security_headers_strict: bool = Field(False, alias="SECURITY_HEADERS_STRICT")
 
