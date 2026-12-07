@@ -17,6 +17,72 @@ from app.schemas.credential import (
 )
 
 
+class CredentialExpirationService:
+    """F2: data de vencimento da senha da credencial (tabela própria; o aviso sai pelo evento "Credencial perto de vencer")."""
+
+    def __init__(self, db):
+        self.db = db
+
+    @staticmethod
+    def _read(row, credential, today) -> dict:
+        days_left = (row.expires_on - today).days
+        warn = row.warn_days or 7
+        return {
+            "credential_id": row.credential_id,
+            "credential_label": credential.label if credential else None,
+            "expires_on": row.expires_on,
+            "warn_days": warn,
+            "days_left": days_left,
+            "status": "vencida" if days_left < 0 else "vence_em_breve" if days_left <= warn else "ok",
+        }
+
+    def list(self) -> list[dict]:
+        from datetime import UTC, datetime
+
+        from sqlalchemy import select
+
+        from app.models.credential import Credential
+        from app.models.credential_expiration import CredentialExpiration
+
+        today = datetime.now(UTC).date()
+        rows = self.db.scalars(select(CredentialExpiration).order_by(CredentialExpiration.expires_on)).all()
+        return [self._read(r, self.db.get(Credential, r.credential_id), today) for r in rows]
+
+    def set(self, credential_id: int, expires_on, warn_days: int) -> dict:
+        from datetime import UTC, datetime
+
+        from sqlalchemy import select
+
+        from app.core.exceptions import NotFoundException
+        from app.models.credential import Credential
+        from app.models.credential_expiration import CredentialExpiration
+
+        credential = self.db.get(Credential, credential_id)
+        if credential is None:
+            raise NotFoundException("Credencial não encontrada.")
+        row = self.db.scalar(select(CredentialExpiration).where(CredentialExpiration.credential_id == credential_id))
+        if row is None:
+            row = CredentialExpiration(credential_id=credential_id, expires_on=expires_on, warn_days=warn_days)
+            self.db.add(row)
+        else:
+            if row.expires_on != expires_on:
+                row.notified_stage = None  # data nova: o aviso recomeça
+            row.expires_on, row.warn_days = expires_on, warn_days
+        self.db.commit()
+        return self._read(row, credential, datetime.now(UTC).date())
+
+    def clear(self, credential_id: int) -> dict:
+        from sqlalchemy import select
+
+        from app.models.credential_expiration import CredentialExpiration
+
+        row = self.db.scalar(select(CredentialExpiration).where(CredentialExpiration.credential_id == credential_id))
+        if row is not None:
+            self.db.delete(row)
+            self.db.commit()
+        return {"ok": True}
+
+
 class CredentialService:
     def __init__(self, db: Session):
         self.repo = CredentialRepository(db)

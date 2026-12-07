@@ -10,6 +10,8 @@ from app.schemas.credential import (
     BlockedCredentialRead,
     CredentialUnblockResult,
     CredentialCreate,
+    CredentialExpirationRead,
+    CredentialExpirationSet,
     CredentialItemCreate,
     CredentialItemRead,
     CredentialItemSecretRead,
@@ -18,7 +20,7 @@ from app.schemas.credential import (
     CredentialWithItemsRead,
     CredentialUpdate,
 )
-from app.services.credential_service import CredentialService
+from app.services.credential_service import CredentialExpirationService, CredentialService
 
 router = APIRouter(prefix="/credentials", tags=["Credentials"])
 
@@ -44,6 +46,40 @@ def list_credentials(
 def list_blocked_credentials(db: Session = Depends(get_db)):
     """Credenciais bloqueadas por senha errada/expirada ou usuário bloqueado (declarada antes de /{credential_id})."""
     return CredentialService(db).list_blocked()
+
+
+@router.get("/expirations", response_model=list[CredentialExpirationRead])
+def list_credential_expirations(db: Session = Depends(get_db)):
+    """Credenciais com data de vencimento da senha cadastrada (declarada antes de /{credential_id})."""
+    return CredentialExpirationService(db).list()
+
+
+@router.put("/{credential_id}/expiration", response_model=CredentialExpirationRead)
+def set_credential_expiration(
+    credential_id: int,
+    payload: CredentialExpirationSet,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Cadastra ou troca o vencimento da senha. O aviso (evento "Credencial perto de vencer") sai D-N e no vencimento."""
+    result = CredentialExpirationService(db).set(credential_id, payload.expires_on, payload.warn_days)
+    record_safely(
+        db, entity_name="credential", entity_id=credential_id, action="set_expiration", actor_user_id=current_user.id,
+        description=f"Vencimento da senha definido para {payload.expires_on.isoformat()}.",
+    )
+    return result
+
+
+@router.delete("/{credential_id}/expiration")
+def clear_credential_expiration(
+    credential_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)
+):
+    result = CredentialExpirationService(db).clear(credential_id)
+    record_safely(
+        db, entity_name="credential", entity_id=credential_id, action="clear_expiration", actor_user_id=current_user.id,
+        description="Vencimento da senha removido.",
+    )
+    return result
 
 
 @router.post("/{credential_id}/unblock", response_model=CredentialUnblockResult)

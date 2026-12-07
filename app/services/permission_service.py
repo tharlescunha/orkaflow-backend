@@ -24,6 +24,7 @@ DEFAULT_PERMISSIONS: list[dict[str, str | None]] = [
     {"module": "bots", "action": "view", "description": "Visualizar bots"},
     {"module": "bots", "action": "create", "description": "Criar bots"},
     {"module": "bots", "action": "edit", "description": "Editar bots"},
+    {"module": "bots", "action": "publish", "description": "Publicar bots: mudar origem, entrypoint, atualização automática e versões"},
     {"module": "bot_versions", "action": "view", "description": "Visualizar versões de bot"},
     {"module": "bot_versions", "action": "create", "description": "Criar versões de bot"},
     {"module": "automations", "action": "view", "description": "Visualizar automações"},

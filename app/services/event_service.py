@@ -43,11 +43,16 @@ TRIGGERS: list[tuple[str, str, str]] = [
     ("exit_code", "Código de saída igual a", "O robô terminou com o código de saída informado."),
     ("runner_offline", "Máquina offline", "Uma máquina habilitada ficou sem sinal de vida por mais de 5 minutos (fora de manutenção). Só vale com escopo 'qualquer'."),
     ("duration_anomaly", "Duração fora do normal", "A task terminou com sucesso, mas demorou bem mais (ou menos) que a média das últimas 10 execuções com sucesso da mesma automação. Configure a variação em % e o sentido; precisa de pelo menos 5 execuções anteriores."),
+    ("task_queue_wait", "Task parada na fila", "Uma task ficou na fila (sem começar) por mais tempo que o limite (ALERT_TASK_QUEUE_MINUTES, 30 min por padrão). Só vale com escopo 'qualquer'."),
+    ("schedule_overdue", "Agendamento não rodou", "A automação tem agendamento ativo e passou do horário esperado sem executar (a mesma regra da tela Health). Só vale com escopo 'qualquer'."),
+    ("credential_expiring", "Credencial perto de vencer", "A senha de uma credencial vence em poucos dias (padrão 7) ou já venceu, conforme a data cadastrada na credencial. Só vale com escopo 'qualquer'."),
     ("screen_frozen", "Tela da máquina parada", "O print da máquina ficou igual por 15 minutos ou mais: a tela e o robô podem ter travado. Só vale com escopo 'qualquer'."),
 ]
 TRIGGER_LABELS = {t: label for t, label, _ in TRIGGERS}
 # Gatilhos de máquina (não têm task nem automação): só funcionam com a regra no escopo "qualquer".
 RUNNER_TRIGGERS = {"runner_offline", "screen_frozen"}
+# Alertas do sistema (F1/F2): também só no escopo "qualquer".
+SYSTEM_TRIGGERS = {"task_queue_wait", "schedule_overdue", "credential_expiring"}
 
 # nome, descrição, exemplo (tela e teste)
 VARIABLES: list[tuple[str, str, str]] = [
@@ -218,6 +223,8 @@ def _validate_rule_data(db: Session, data: dict) -> None:
                 raise ValidationException(f"Bot #{scope_id} não encontrado.")
     if data.get("trigger_type") in RUNNER_TRIGGERS and scope_type != "all":
         raise ValidationException("Este gatilho vale para as máquinas, não para uma automação: use o escopo 'qualquer'.")
+    if data.get("trigger_type") in SYSTEM_TRIGGERS and scope_type != "all":
+        raise ValidationException("Este alerta vale para o sistema todo: use o escopo 'qualquer'.")
     config = data.get("trigger_config") or {}
     if data.get("trigger_type") == "result_contains" and not (config.get("key") or "").strip():
         raise ValidationException("Para 'Retorno contém' informe a chave do retorno (ex.: status).")
@@ -339,7 +346,7 @@ def build_variables(db: Session, task: Task | None, trigger_type: str, extra: di
         if isinstance(parsed, (dict, list)):
             _flatten("retorno", parsed, variables)
 
-    for key in ("credencial", "credencial_id", "motivo", "chave", "sistema", "runner"):
+    for key in ("credencial", "credencial_id", "motivo", "chave", "sistema", "runner", "automacao", "automacao_id", "task_id"):
         if extra.get(key) is not None:
             variables[key] = str(extra[key])
     if extra.get("mensagem") and not variables.get("erro"):
@@ -551,6 +558,48 @@ def enqueue_for_runner(db: Session, runner, trigger_type: str, message: str) -> 
         return created
     except Exception:  # noqa: BLE001
         logger.exception("Eventos: falha ao enfileirar disparo da máquina %s", getattr(runner, "id", None))
+        return 0
+
+
+def enqueue_system(db: Session, trigger_type: str, message: str, extra: dict | None = None) -> int:
+    """Alertas do sistema (fila parada, agendamento atrasado, credencial a vencer): regras ativas no escopo "qualquer".
+
+    Não faz commit; a deduplicação é de quem chama. Nunca levanta exceção."""
+    try:
+        if trigger_type not in SYSTEM_TRIGGERS:
+            return 0
+        rules = db.scalars(
+            select(EventRule).where(
+                EventRule.active == True,  # noqa: E712
+                EventRule.trigger_type == trigger_type,
+                EventRule.scope_type == "all",
+            )
+        ).all()
+        created = 0
+        for rule in rules:
+            variables = build_variables(db, None, trigger_type, {**(extra or {}), "mensagem": message})
+            variables["regra"] = rule.name
+            variables["erro"] = variables["erro_resumo"] = message[: notif.MAX_ERROR_CHARS]
+            if (extra or {}).get("task_id"):
+                base = (notif.get_or_create_channel(db).panel_base_url or "").rstrip("/")
+                variables["link_task"] = f"{base}/tasks/{extra['task_id']}" if base else ""
+            db.add(
+                EventRun(
+                    rule_id=rule.id,
+                    rule_name=rule.name,
+                    task_id=None,
+                    automation_name=(extra or {}).get("automacao"),
+                    trigger_type=trigger_type,
+                    status="pending",
+                    variables_json=json.dumps(variables, ensure_ascii=False),
+                )
+            )
+            created += 1
+        if created:
+            db.flush()
+        return created
+    except Exception:  # noqa: BLE001
+        logger.exception("Eventos: falha ao enfileirar alerta do sistema %s", trigger_type)
         return 0
 
 

@@ -1,8 +1,9 @@
 from datetime import datetime
 from typing import Any
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
+from app.core.security import MASKED_PREVIEW
 from app.domain.enums import ExecutionMode, TaskStatus
 from app.schemas.common import OrkaBaseSchema
 
@@ -21,6 +22,14 @@ class TaskParameterCreate(TaskParameterBase):
 class TaskParameterRead(TaskParameterBase):
     id: int
     task_id: int
+
+    @model_validator(mode="after")
+    def _mask_secret_value(self):
+        from app.core.config import settings  # import tardio: o schema não depende da configuração para carregar
+
+        if settings.mask_secret_task_parameters and self.is_secret and self.parameter_value:
+            self.parameter_value = MASKED_PREVIEW
+        return self
 
 
 class TaskTelemetryRead(OrkaBaseSchema):

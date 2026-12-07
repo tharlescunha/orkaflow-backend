@@ -1878,6 +1878,27 @@ GUIDE.update({
         ),
         "example_response": _TASK_EXAMPLE,
     },
+    "GET /api/v1/credentials/expirations": {
+        "summary": "Lista as credenciais com vencimento de senha cadastrado",
+        "description": (
+            "Mostra `days_left` e `status` (`ok`, `vence_em_breve`, `vencida`). O aviso sai pelo evento `credential_expiring` (Credencial perto de vencer).\n\n" + _BEARER
+        ),
+        "example_response": [{"credential_id": 16, "credential_label": "SAP produção", "expires_on": "2027-01-20", "warn_days": 7, "days_left": 43, "status": "ok"}],
+    },
+    "PUT /api/v1/credentials/{credential_id}/expiration": {
+        "summary": "Cadastra ou troca a data de vencimento da senha da credencial",
+        "description": (
+            "`expires_on` = data em que a senha vence (AAAA-MM-DD); `warn_days` = quantos dias antes avisar (padrão 7). Trocar a data recomeça o aviso. Crie uma regra de evento `credential_expiring` (escopo qualquer) para receber o aviso.\n\n" + _BEARER
+        ),
+        "example_request": {"expires_on": "2027-01-20", "warn_days": 7},
+        "example_response": {"credential_id": 16, "credential_label": "SAP produção", "expires_on": "2027-01-20", "warn_days": 7, "days_left": 43, "status": "ok"},
+    },
+    "DELETE /api/v1/credentials/{credential_id}/expiration": {
+        "summary": "Remove o vencimento cadastrado da credencial",
+        "description": (
+            "A credencial continua; só deixa de ser monitorada por data.\n\n" + _BEARER
+        ),
+    },
     "GET /api/v1/input-triggers/status": {
         "summary": "Diz se o acesso ao Microsoft Graph está configurado no servidor",
         "description": (

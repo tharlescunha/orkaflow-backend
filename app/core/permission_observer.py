@@ -47,6 +47,11 @@ def required_permission(method: str, path: str) -> tuple[str, str] | None:
     method = method.upper()
     if method in {"GET", "HEAD", "OPTIONS"}:
         return module, "view"
+    # A3: mudar origem/entrypoint/auto_update do bot e criar ou liberar versão é "publicar" (código que roda nas máquinas).
+    if module == "bots" and method in {"PUT", "PATCH"} and len(rest) == 1:
+        return "bots", "publish"
+    if segment == "bot-versions" and method in {"POST", "PUT", "PATCH"}:
+        return "bots", "publish"
     if method == "POST" and not rest:
         return module, "create"
     return module, "edit"  # PUT/PATCH/DELETE e ações como /tasks/{id}/stop

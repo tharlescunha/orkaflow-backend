@@ -1,7 +1,8 @@
-from datetime import datetime
+from datetime import date, datetime
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
+from app.core.security import MASKED_PREVIEW
 from app.domain.enums import CredentialValueType
 from app.schemas.common import OrkaBaseSchema
 
@@ -87,6 +88,26 @@ class CredentialItemRead(OrkaBaseSchema):
     class Config:
         from_attributes = True
         populate_by_name = True
+
+    @field_validator("masked_preview")
+    @classmethod
+    def _never_show_part_of_the_secret(cls, value):
+        # Itens antigos guardaram os 4 últimos caracteres: a leitura devolve sempre a prévia fixa.
+        return None if value is None else MASKED_PREVIEW
+
+
+class CredentialExpirationSet(OrkaBaseSchema):
+    expires_on: date = Field(..., description="Data em que a senha vence")
+    warn_days: int = Field(7, ge=1, le=90, description="Avisar quando faltarem tantos dias ou menos")
+
+
+class CredentialExpirationRead(OrkaBaseSchema):
+    credential_id: int
+    credential_label: str | None = None
+    expires_on: date
+    warn_days: int
+    days_left: int
+    status: str  # ok | vence_em_breve | vencida
 
 
 class CredentialWithItemsRead(CredentialRead):

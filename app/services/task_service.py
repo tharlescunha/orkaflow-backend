@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from sqlalchemy import func, select
 
 from app.core.exceptions import NotFoundException, ValidationException
+from app.core.security import MASKED_PREVIEW
 from app.models.runner import Runner
 from app.services import event_service, retry_service
 from app.services.credential_health_service import CredentialHealthService
@@ -499,6 +500,7 @@ class TaskService:
 
         automation_parameters = self.repository.get_automation_parameters(payload.automation_id)
         provided_parameters = {p.parameter_name: p for p in payload.parameters}
+        self._restore_masked_parameters(provided_parameters, payload.parent_task_id)
         self._validate_json_parameter_if_present(provided_parameters, "parameters_json")
         self._validate_json_parameter_if_present(provided_parameters, "runtime_parameters_json")
         # O que o chamador não mandou vem do padrão da automação (o agendador e o MCP já faziam isso;
@@ -605,6 +607,20 @@ class TaskService:
 
         self.db.commit()
         return self.get_task(task.id)
+
+    def _restore_masked_parameters(self, provided: dict, parent_task_id: int | None) -> None:
+        """A5: "Rodar de novo" reenvia o que a tela viu; valor mascarado volta a ser o da task original (ou fica vazio)."""
+        try:
+            masked = [p for p in provided.values() if p.is_secret and p.parameter_value == MASKED_PREVIEW]
+            if not masked:
+                return
+            originals = {}
+            if parent_task_id:
+                originals = {q.parameter_name: q.parameter_value for q in self.repository.get_parameters(parent_task_id)}
+            for p in masked:
+                p.parameter_value = originals.get(p.parameter_name)
+        except Exception:  # noqa: BLE001
+            logger.exception("Falha ao restaurar parâmetro secreto da task original")
 
     @staticmethod
     def _merge_automation_defaults(provided: dict, automation, param_name: str, default_attr: str) -> None:

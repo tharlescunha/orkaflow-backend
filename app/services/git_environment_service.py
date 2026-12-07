@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import ConflictException, NotFoundException, ValidationException
+from app.core.git_url import unsafe_git_url_reason
 from app.core.security import decrypt_credential_value, encrypt_credential_value
 from app.models.git_environment import GitEnvironment
 
@@ -262,6 +263,9 @@ class GitEnvironmentService:
     def ensure_usable_for_bot(self, url: str | None) -> None:
         """Cadastro/edição do bot: link limpo só passa se algum ambiente cobrir o endereço."""
         raw = (url or "").strip()
+        reason = unsafe_git_url_reason(raw) if raw else None
+        if reason and "lista de servidores" in reason:
+            raise ValidationException(reason)  # A3: vale mesmo com o token no link
         if not raw or url_has_credentials(raw):
             return
         if self.match(raw) is None:

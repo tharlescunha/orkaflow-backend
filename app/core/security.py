@@ -120,9 +120,9 @@ def decrypt_credential_value(encrypted_value: str) -> str:
         raise ValueError("Valor criptografado inválido.") from exc
 
 
+MASKED_PREVIEW = "••••••••"
+
+
 def build_masked_preview(value: str) -> str:
-    if not value:
-        return "••••"
-    if len(value) <= 4:
-        return "•" * len(value)
-    return f"{'•' * (len(value) - 4)}{value[-4:]}"
+    """Prévia fixa: nunca mostra pedaço da senha nem o tamanho dela (os 4 últimos caracteres eram metade de uma senha SAP)."""
+    return MASKED_PREVIEW

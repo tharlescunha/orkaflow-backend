@@ -60,6 +60,13 @@ class Settings(BaseSettings):
     # S7: permissão por módulo nas rotas sem permissão própria. Desligado = só observa (ver core/permission_observer.py).
     enforce_module_permissions: bool = Field(False, alias="ENFORCE_MODULE_PERMISSIONS")
 
+    # A5: com a chave ligada, a leitura de uma task devolve "••••••••" no valor dos parâmetros marcados como secretos.
+    # "Rodar de novo" continua funcionando (o backend recupera o valor da task original). Desligado = como sempre.
+    mask_secret_task_parameters: bool = Field(False, alias="MASK_SECRET_TASK_PARAMETERS")
+
+    # F1: alerta de task parada na fila (evento "Task parada na fila"). 0 desliga. Sem regra de evento ativa nada é enviado.
+    alert_task_queue_minutes: int = Field(30, alias="ALERT_TASK_QUEUE_MINUTES", ge=0)
+
     # M5: foreground paralelo por SESSÃO do Windows. Desligado (padrão) = 1 foreground por máquina (host), como sempre.
     # Ligado: runners do mesmo host com usuário do Windows (os_user) diferente contam separado. Só serve em Windows Server
     # com sessões RDP simultâneas licenciadas, um worker por sessão (ver docs, seção M5).

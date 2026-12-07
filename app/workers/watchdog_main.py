@@ -208,6 +208,32 @@ def _sweep_queue_orphans(db, logger):
         logger.exception("Falha na varredura da fila de entrada")
 
 
+# F1/F2: alertas operacionais (task parada na fila, agendamento que não rodou, credencial a vencer). Sem regra de evento
+# ativa nada é enviado; erro nunca derruba o ciclo.
+OPS_ALERT_INTERVAL_SECONDS = 300
+_last_ops_alert = 0.0
+
+
+def _ops_alerts(db, logger):
+    global _last_ops_alert
+    now = time.monotonic()
+    if now - _last_ops_alert < OPS_ALERT_INTERVAL_SECONDS:
+        return
+    _last_ops_alert = now
+    from app.services.ops_alert_service import OpsAlertService
+
+    service = OpsAlertService(db)
+    for name in ("check_queue_waits", "check_overdue_schedules", "check_credential_expirations"):
+        try:
+            created = getattr(service, name)()
+            db.commit()
+            if created:
+                logger.info("alertas operacionais (%s): %s", name, created)
+        except Exception:
+            db.rollback()
+            logger.exception("Falha nos alertas operacionais (%s)", name)
+
+
 def _cycle(db, logger):
     _purge_runner_logs(db, logger)
     _purge_old_screenshots(db, logger)
@@ -236,6 +262,7 @@ def _cycle(db, logger):
         )
 
     _sweep_queue_orphans(db, logger)
+    _ops_alerts(db, logger)
 
     # P5 por último: rede lenta no Graph nunca atrasa o que o watchdog já faz.
     _poll_input_triggers(db, logger)

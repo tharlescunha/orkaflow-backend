@@ -25,6 +25,7 @@ from app.models.task_attachment import TaskAttachment
 from app.models.input_trigger import InputTrigger
 from app.models.queue_item import QueueItem
 from app.models.runner_token_state import RunnerTokenState
+from app.models.credential_expiration import CredentialExpiration
 from app.models.task_item import TaskItem
 from app.models.task_log import TaskLog
 from app.models.task_parameter import TaskParameter
@@ -71,6 +72,7 @@ __all__ = [
     "InputTrigger",
     "QueueItem",
     "RunnerTokenState",
+    "CredentialExpiration",
     "TaskItem",
     "Lock",
     "Notification",
