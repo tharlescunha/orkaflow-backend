@@ -2,7 +2,7 @@ import logging
 import json
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.core.exceptions import NotFoundException, ValidationException
 from app.models.runner import Runner
@@ -387,6 +387,37 @@ class TaskService:
         if not task:
             raise NotFoundException("Task não encontrada.")
         return self._serialize_task_read(task)
+
+    def list_task_items(self, task_id: int, *, status: str | None = None, limit: int = 200):
+        """Itens que o robô reportou, com o resumo por resultado. Tabela ausente/erro: lista vazia, nunca derruba a tela."""
+        from app.models.task_item import TaskItem
+
+        if not self.repository.get_by_id(task_id):
+            raise NotFoundException("Task não encontrada.")
+        empty = {"items": [], "total": 0, "success": 0, "business_error": 0, "system_error": 0}
+        try:
+            counts = dict(
+                self.db.execute(
+                    select(TaskItem.status, func.count(TaskItem.id)).where(TaskItem.task_id == task_id).group_by(TaskItem.status)
+                ).all()
+            )
+            query = select(TaskItem).where(TaskItem.task_id == task_id)
+            if status:
+                query = query.where(TaskItem.status == status.strip().lower())
+            rows = self.db.execute(query.order_by(TaskItem.id.asc()).limit(limit)).scalars().all()
+        except Exception:  # noqa: BLE001
+            self.db.rollback()
+            return empty
+        return {
+            "items": [
+                {"id": r.id, "ref": r.ref, "status": r.status, "message": r.message, "created_at": r.created_at}
+                for r in rows
+            ],
+            "total": sum(int(v) for v in counts.values()),
+            "success": int(counts.get("success", 0)),
+            "business_error": int(counts.get("business_error", 0)),
+            "system_error": int(counts.get("system_error", 0)),
+        }
 
     def list_task_attachments(self, task_id: int):
         from app.models.task_attachment import TaskAttachment

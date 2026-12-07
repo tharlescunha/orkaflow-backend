@@ -22,6 +22,7 @@ from app.models.schedule import Schedule
 from app.models.task import Task
 from app.models.task_error import TaskError
 from app.models.task_attachment import TaskAttachment
+from app.models.task_item import TaskItem
 from app.models.task_log import TaskLog
 from app.models.task_parameter import TaskParameter
 from app.models.task_telemetry import TaskTelemetry
@@ -64,6 +65,7 @@ __all__ = [
     "TaskLog",
     "TaskError",
     "TaskAttachment",
+    "TaskItem",
     "Lock",
     "Notification",
     "AuditLog",

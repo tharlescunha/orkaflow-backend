@@ -199,3 +199,13 @@ Ajustes de 06/12 e 07/12 que mudam textos acima: tela parada agora é 15 minutos
 **S10 (girar token da máquina): não feito.** O desenho seguro existe (token novo pendente, entregue no heartbeat, promovido quando a máquina o usa, o antigo vale até lá), mas exige o worker gravar o token novo no arquivo de configuração e reiniciar, em todas as máquinas. Sem uma máquina de teste, um erro nessa gravação deixaria a máquina sem autenticar. Hoje o caminho continua sendo re-registrar a máquina (já gera token novo) ou desabilitá-la.
 
 **S9 (token do Git fora do `.git/config`): não feito.** O clone usa a URL com o token (`--recursive`, então submódulos também) e todos os comandos seguintes dependem dela (`fetch`, `set-url`). Trocar por cabeçalho de autenticação por comando só se valida contra o Azure DevOps real; testar numa máquina antes. A mitigação do S12 (mascarar nas mensagens) já está feita.
+
+## P1 — Itens por execução (07/12/2026, backend + Maestro + worker + front, só local)
+
+- Robô: `maestro.item(ref, status, mensagem)` (Maestro 1.2.0), com status `success`, `business_error` (a área resolve) ou `system_error` (o técnico resolve). Não substitui os contadores de `success(items_processed=...)`.
+- Worker: junta os itens (até 5000 por task), manda ao backend em lotes de 100 e o resto ao fim da task (também quando é parada ou erro). Se o envio falhar, recua 30 s e tenta de novo no fim; nunca derruba a task. Os itens não entram no log da task.
+- Backend: tabela nova `task_items` (migração `f5b7c9d1e3a4`, só cria tabela), `POST /worker/tasks/{id}/items` e `GET /tasks/{id}/items` (resumo por resultado, filtro por status). Tabela ausente = lista vazia, a tela de detalhe não quebra.
+- Front: seção "Itens processados" no detalhe da task (filtros Todos/Sucesso/Erro de negócio/Erro de aplicação); some se a task não tem itens ou o backend é antigo.
+- Compatível: robô sem `maestro.item`, worker antigo e backend antigo seguem como antes. Testes: backend 6 novos (suíte 500 OK), worker 8 novos (suíte 175 OK), build do front OK (tela não conferida no navegador).
+- Ordem ao publicar: backend com a migração, depois front; o worker pode ir depois (worker novo contra backend sem a rota só registra aviso).
+- Falta: expor `maestro.item` no guia "como fazer" do Maestro para quem cria robôs.

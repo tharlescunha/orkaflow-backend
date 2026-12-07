@@ -1407,6 +1407,35 @@ class WorkerService:
         self.db.commit()
         return {"task_id": task.id, "attachment_id": attachment.id, "size_bytes": attachment.size_bytes}
 
+    TASK_ITEMS_MAX = 5000
+
+    def create_task_items(self, task_id: int, payload):
+        """Itens do robô (maestro.item), em lote. Limite de 5000 por task; status desconhecido vira system_error."""
+        from app.models.task_item import ITEM_STATUSES, TaskItem
+
+        runner = self._authenticate_runner(payload.uuid, payload.token)
+        task = self.task_repository.get_by_id(task_id)
+        self._validate_task_runner_ownership(task, runner)
+
+        current = int(
+            self.db.execute(select(func.count(TaskItem.id)).where(TaskItem.task_id == task.id)).scalar_one() or 0
+        )
+        room = max(0, self.TASK_ITEMS_MAX - current)
+        saved = 0
+        for item in payload.items[:room]:
+            status = (item.status or "").strip().lower()
+            self.db.add(
+                TaskItem(
+                    task_id=task.id,
+                    ref=item.ref.strip()[:200] or "?",
+                    status=status if status in ITEM_STATUSES else "system_error",
+                    message=(item.message or None),
+                )
+            )
+            saved += 1
+        self.db.commit()
+        return {"task_id": task.id, "received": len(payload.items), "saved": saved}
+
     def update_task_progress(self, task_id: int, payload):
         """Etapa atual do robô (maestro.step). Só enquanto a task está em execução."""
         runner = self._authenticate_runner(payload.uuid, payload.token)

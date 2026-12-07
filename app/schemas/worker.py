@@ -213,6 +213,26 @@ class WorkerTaskProgressRequest(OrkaBaseSchema):
     text: str | None = Field(default=None, max_length=200)
 
 
+class WorkerTaskItemIn(OrkaBaseSchema):
+    ref: str = Field(..., min_length=1, max_length=200)
+    status: str = Field(..., max_length=20)
+    message: str | None = Field(default=None, max_length=1000)
+
+
+class WorkerTaskItemsCreate(OrkaBaseSchema):
+    """Itens que o robô reportou (maestro.item), em lote. Resultado: success, business_error ou system_error."""
+
+    uuid: str
+    token: str
+    items: list[WorkerTaskItemIn] = Field(..., min_length=1, max_length=500)
+
+
+class WorkerTaskItemsResponse(OrkaBaseSchema):
+    task_id: int
+    received: int
+    saved: int
+
+
 class WorkerTaskProgressResponse(OrkaBaseSchema):
     task_id: int
     progress_current: int | None = None

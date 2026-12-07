@@ -16,6 +16,8 @@ from app.schemas.worker import (
     WorkerTaskFinishRequest,
     WorkerTaskNextRequest,
     WorkerTaskAttachmentCreate,
+    WorkerTaskItemsCreate,
+    WorkerTaskItemsResponse,
     WorkerTaskAttachmentResponse,
     WorkerTaskProgressRequest,
     WorkerTaskProgressResponse,
@@ -111,6 +113,13 @@ def create_task_attachment(task_id: int, payload: WorkerTaskAttachmentCreate, db
     """Arquivo anexado pelo robô (maestro.attach): aparece no detalhe da task para download."""
     service = WorkerService(db)
     return service.create_task_attachment(task_id, payload)
+
+
+@router.post("/{task_id}/items", response_model=WorkerTaskItemsResponse)
+def create_task_items(task_id: int, payload: WorkerTaskItemsCreate, db: Session = Depends(get_db)):
+    """Itens reportados pelo robô (maestro.item), em lote: cada um com o resultado (sucesso, erro de negócio ou de aplicação)."""
+    service = WorkerService(db)
+    return service.create_task_items(task_id, payload)
 
 
 @router.post("/{task_id}/credential-alert", response_model=WorkerCredentialAlertResponse)

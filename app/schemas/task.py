@@ -156,6 +156,24 @@ class TaskAttachmentListResponse(OrkaBaseSchema):
     total: int
 
 
+class TaskItemRead(OrkaBaseSchema):
+    id: int
+    ref: str
+    status: str
+    message: str | None = None
+    created_at: datetime
+
+
+class TaskItemsResponse(OrkaBaseSchema):
+    """Itens da execução e o resumo por resultado (sucesso, erro de negócio, erro de aplicação)."""
+
+    items: list[TaskItemRead]
+    total: int
+    success: int
+    business_error: int
+    system_error: int
+
+
 class TaskChildRead(OrkaBaseSchema):
     id: int
     automation_id: int

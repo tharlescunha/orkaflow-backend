@@ -1829,6 +1829,20 @@ GUIDE.update({
         ),
         "example_response": _TASK_EXAMPLE,
     },
+    "GET /api/v1/tasks/{task_id}/items": {
+        "summary": "Itens da execução com o resultado de cada um (sucesso, erro de negócio, erro de aplicação)",
+        "description": (
+            "Itens que o robô reportou com `maestro.item(ref, status, mensagem)`: `success`, `business_error` (a área "
+            "resolve: dado inválido, regra de negócio) ou `system_error` (o técnico resolve: portal fora, robô quebrou). "
+            "Devolve também o resumo por resultado. Filtro `status`; `limit` até 1000. Task sem itens reportados "
+            "devolve lista vazia (os contadores `items_processed`/`items_failed` seguem como sempre). "
+            "404 se a task não existe.\n\n" + _BEARER
+        ),
+        "example_response": {
+            "items": [{"id": 1, "ref": "PED-1234", "status": "business_error", "message": "Cliente bloqueado", "created_at": "2026-12-07T13:44:00Z"}],
+            "total": 120, "success": 118, "business_error": 1, "system_error": 1,
+        },
+    },
     "GET /api/v1/tasks/{task_id}/attachments": {
         "summary": "Arquivos anexados à task pelo robô",
         "description": (
@@ -3147,6 +3161,16 @@ GUIDE.update({
         ),
         "example_request": {"uuid": "6f1c2a9e-0000-4000-8000-000000000005", "token": "token-do-runner-exemplo", "filename": "pedidos.xlsx", "content_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "description": "Pedidos lidos", "content_base64": "UEsDBBQABgAIAAAAIQ..."},
         "example_response": {"task_id": 42730, "attachment_id": 7, "size_bytes": 18234},
+    },
+    "POST /api/v1/worker/tasks/{task_id}/items": {
+        "summary": "Itens reportados pelo robô (maestro.item)",
+        "description": (
+            _WORKER + "Lote de até 500 itens `{ref, status, message}`; `status` é `success`, `business_error` ou "
+            "`system_error` (outro valor vira `system_error`). Limite de 5000 itens por task (o excedente é ignorado; "
+            "`saved` diz quantos entraram). Aparece no detalhe da task." + _WORKER_AUTH_ERRORS
+        ),
+        "example_request": {"uuid": "6f1c2a9e-0000-4000-8000-000000000005", "token": "token-do-runner-exemplo", "items": [{"ref": "PED-1234", "status": "business_error", "message": "Cliente bloqueado"}]},
+        "example_response": {"task_id": 42730, "received": 1, "saved": 1},
     },
     "POST /api/v1/worker/tasks/{task_id}/progress": {
         "summary": "Etapa atual do robô (maestro.step)",

@@ -11,6 +11,7 @@ from app.schemas.task import (
     TaskAttachmentListResponse,
     TaskCreate,
     TaskFilterOptionsResponse,
+    TaskItemsResponse,
     TaskListResponse,
     TaskManualCreateResponse,
     TaskParameterListResponse,
@@ -116,6 +117,16 @@ def request_stop(
         task_id=task.id,
         status=task.status,
     )
+
+
+@router.get("/{task_id}/items", response_model=TaskItemsResponse)
+def list_task_items(
+    task_id: int,
+    status: str | None = Query(default=None, description="success, business_error ou system_error"),
+    limit: int = Query(default=200, ge=1, le=1000),
+    service: TaskService = Depends(get_task_service),
+):
+    return service.list_task_items(task_id, status=status, limit=limit)
 
 
 @router.get("/{task_id}/attachments", response_model=TaskAttachmentListResponse)
