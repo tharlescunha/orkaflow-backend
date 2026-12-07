@@ -55,6 +55,9 @@ class Settings(BaseSettings):
     jwt_access_token_expire_minutes: int = Field(30, alias="JWT_ACCESS_TOKEN_EXPIRE_MINUTES")
     jwt_refresh_token_expire_days: int = Field(7, alias="JWT_REFRESH_TOKEN_EXPIRE_DAYS")
 
+    # S7: permissão por módulo nas rotas sem permissão própria. Desligado = só observa (ver core/permission_observer.py).
+    enforce_module_permissions: bool = Field(False, alias="ENFORCE_MODULE_PERMISSIONS")
+
     # Tela de Logs: dias que as linhas do worker.log das máquinas ficam no banco.
     runner_log_retention_days: int = Field(3, ge=1, alias="RUNNER_LOG_RETENTION_DAYS")
 

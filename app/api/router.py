@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends
 
-from app.api.deps import block_viewer_writes, get_current_user
+from app.api.deps import block_viewer_writes, get_current_user, module_permission_guard
 from app.core.config import settings
 
 from app.api.v1.health import router as health_router
@@ -68,7 +68,7 @@ public_router.include_router(releases_public_router)
 
 protected_router = APIRouter(
     # block_viewer_writes já inclui o login (get_current_user) e barra alteração de quem tem perfil só de leitura.
-    dependencies=[Depends(get_current_user), Depends(block_viewer_writes)]
+    dependencies=[Depends(get_current_user), Depends(block_viewer_writes), Depends(module_permission_guard)]
 )
 protected_router.include_router(users_router)
 protected_router.include_router(repositories_router)

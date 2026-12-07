@@ -4,6 +4,8 @@ from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session, selectinload
 
+from app.core import permission_observer
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.exceptions import ForbiddenException, UnauthorizedException
 from app.core.security import decode_token
@@ -107,6 +109,30 @@ def block_viewer_writes(request: Request, current_user: User = Depends(get_curre
         role_value = role_value.value
     if request.method.upper() in WRITE_METHODS and str(role_value or "").lower() == "viewer":
         raise ForbiddenException("Seu perfil é somente leitura: não pode alterar dados.")
+    return current_user
+
+
+def module_permission_guard(request: Request, current_user: User = Depends(get_current_user)) -> User:
+    """S7: usuário com PERFIL precisa da permissão do módulo da rota. Sem a chave ENFORCE ligada só registra quem seria barrado.
+
+    Admin e usuário sem perfil seguem pelo papel, como sempre; rota fora do mapa não é tocada. Nunca derruba a requisição
+    por erro próprio: qualquer falha aqui é ignorada."""
+    try:
+        if _is_legacy_admin(current_user) or current_user.profile_id is None or not current_user.profile:
+            return current_user
+        needed = permission_observer.required_permission(request.method, request.url.path)
+        if needed is None:
+            return current_user
+        module, action = needed
+        if _user_has_permission(current_user, module, action):
+            return current_user
+        permission_observer.record_denial(
+            current_user.id, current_user.login, module, action, request.method.upper(), request.url.path
+        )
+    except Exception:  # noqa: BLE001
+        return current_user
+    if settings.enforce_module_permissions:
+        raise ForbiddenException(f"Você não possui permissão para executar '{action}' no módulo '{module}'.")
     return current_user
 
 

@@ -1,0 +1,201 @@
+# Regente: melhorias mapeadas depois da comparação com o Sync (04/12/2026)
+
+Origem: treinamento "Sync na prática, Módulo 1" da T2C (26/11/2026, 34 slides), comparado com o código do Regente (backend, frontend e worker) e com medições no banco de produção em 04/12/2026.
+
+Limites do levantamento
+- O Sync foi avaliado só pelo deck. Ele pode ter recursos que os slides não mostram, e o protocolo interno entre o runner e o robô não aparece no material.
+- Os achados de segurança foram conferidos por leitura de código e busca. Cada item deve ser reconfirmado antes de mexer.
+- E-mail como canal de aviso foi descartado. Os alertas saem no painel e por webhook.
+- Correção de uma afirmação anterior: o worker já guarda os tokens de acesso e de renovação criptografados com DPAPI (escopo da máquina). O que está em texto é o `runner_token`.
+
+Esforço: B baixo, M médio, A alto.
+
+## 0. Situação em 04/12/2026 (rodada de ajustes, tudo local, nada publicado)
+
+Pronto e commitado só nos repositórios locais (backend, frontend e worker), com testes. A publicação fica para o fim, depois de revisar tudo junto.
+
+| ID | O que ficou pronto | Observação |
+|---|---|---|
+| S0 | Alerta de senha sem credencial cadastrada pausa os agendamentos da automação; a retentativa não insiste | task de teste não pausa nada |
+| S1 | Registro de máquina exige login de administrador | o instalador já fazia login antes; máquinas instaladas não se registram de novo |
+| S2 | Entrypoint e requirements só com caminho relativo: validado no backend (criar e editar bot) e no worker (`resolve_inside`) | ler bot antigo não é validado; nenhum bot em produção tem caminho fora do padrão |
+| D1 | Logs da task em lote: `POST /worker/tasks/{id}/logs/batch` e envio em lote no worker, com volta ao envio por linha se o backend for antigo | publicar o backend antes do worker; hora do robô respeitada |
+| S4 (parte) | Limite de 10 senhas erradas em 10 min por IP + login (429) | revogação do refresh token ficou para depois (precisa de tabela) |
+| S5 | `CREDENTIALS_ENCRYPTION_KEY` opcional para o cofre | sem a variável nada muda; com ela o valor novo usa a chave própria e o antigo continua legível |
+| S6 (parte) | Cabeçalhos `nosniff` e `no-referrer`; comparação do token da máquina em tempo constante | sem X-Frame-Options e HSTS de propósito (Database Status é embutido) |
+| S7 (parte) | Perfil "viewer" não altera dados nas rotas do painel; revelar segredo exige `credentials:reveal` (admin passa) e grava auditoria sem o valor | as 25 rotas restantes seguem sem permissão por módulo |
+| P2 | Diagnóstico "Por que não rodou?": `GET /automations/{id}/diagnosis` e cartão na página da automação | só leitura; conferido contra o banco de produção em leitura (48 automações, 0 erros) |
+| M2 (parte) | Tela congelada: o resumo do print de cada máquina é acompanhado em memória e a leitura traz `screen_frozen_seconds`; o painel avisa com 10 min ou mais | só detecta e avisa; sem migração; a contagem zera se a API reiniciar |
+| — | Texto da automação sem máquina vinculada corrigido: ela não roda em nenhuma (o claim exige o vínculo) | |
+
+Segunda rodada (04/12/2026, também só local)
+
+| ID | O que ficou pronto | Observação |
+|---|---|---|
+| D2/D3 (parte) | Limpeza de prints de erro antigos (`task_errors.error_screenshot`): `GET /maintenance/screenshots/preview`, `POST /maintenance/screenshots/clear` (só administrador, com auditoria), `scripts/limpar_prints.py` (prévia por padrão, `--executar` limpa) e rotina de segundo plano | a rotina automática vem DESLIGADA: ligar com `MAINTENANCE_SCREENSHOT_RETENTION_DAYS=3` no processo dos workers. Tira só a imagem; o texto do erro fica. Lotes de 200, pausa, no máximo 5 lotes por hora no automático |
+| P4 | Avisos por evento: gatilhos "Máquina offline" (5 min sem sinal de vida) e "Tela da máquina parada" (10 min com o print igual), um aviso por ocorrência, só com a regra no escopo "qualquer" (webhook; e-mail descartado) | entrega testada ponta a ponta; máquina em manutenção ou desabilitada não avisa |
+| P7 | Botão "Exportar CSV" nas telas Tasks e Erros (linhas da tela, filtros respeitados; ponto e vírgula e acentos certos para o Excel) | a lista de Erros exporta a página atual (10 linhas) |
+
+Cuidado ao ligar a limpeza de prints: a medição de tamanho no banco de produção não foi feita (ler as imagens para somar pesa no banco; a primeira tentativa não terminou em 5 minutos e foi encerrada). Rode a prévia, depois `limpar_prints.py --executar` fora do horário de pico, repetindo até zerar.
+
+Reavaliado nesta rodada
+- S3 (`runner_token` protegido) ficou de fora: o escopo de máquina do DPAPI quase não protege contra outro processo da própria máquina, e um worker antigo (rollback) não leria o formato novo, deixando a máquina sem autenticar. Fazer junto com rotação de token e restrição da pasta, testando numa máquina só.
+- P3 (versão fixa): o bot já tem a versão fixada ("Release", `pinned_version_id`), que serve de rollback. Sobra só fixar por agendamento, que é opcional.
+- M1 (Job Object), M3, M4, M5, P4, P5 a P7, S4 (revogação), S8 a S11: não feitos nesta rodada. M1 e M4 mexem em como todo robô é aberto e parado e pedem teste numa máquina; S4 (revogação), S8 e P4 pedem tabela nova ou migração.
+
+---
+
+## 1. Segurança
+
+| ID | Melhoria | Gravidade | Esforço |
+|---|---|---|---|
+| S0 | Alerta de credencial sem credencial cadastrada (senha em Variáveis da automação, caso do SIGAM em 03/12): pausar o agendamento e não retentar. Hoje o backend só grava um aviso e a retentativa insiste, com risco de bloquear o usuário de serviço | Alta | B |
+| S1 | Registro de máquina sem autenticação: exigir chave de registro, e para re-registrar um nome existente exigir o token atual ou aprovação no painel. Hoje quem registra o nome de uma máquina recebe token novo | Alta | B |
+| S2 | Worker executa o `entrypoint` indicado pelo backend sem conferir que está dentro da pasta do robô; validar caminho, lista de hosts Git permitidos e checksum | Alta | B |
+| S3 | `runner_token` em texto no arquivo de configuração da máquina: proteger com DPAPI e restringir a pasta (ACL) | Alta | B/M |
+| S4 | Refresh token sem revogação (logout não invalida nada) e login sem limite de tentativas | Média | M |
+| S5 | Chave que criptografa as credenciais derivada do segredo do JWT: separar, com rotação (MultiFernet) | Média | M |
+| S6 | Tokens do painel em `localStorage` e ausência de headers de segurança (HSTS, nosniff) | Média | M |
+| S7 | Permissões em 18 de 43 rotas (eram cerca de 5 em outubro): cobrir as 25 restantes, tratar "revelar segredo" como permissão própria e gravar auditoria completa (usuário, IP, item) | Média | M |
+| S8 | Separar o banco do orquestrador do banco de negócio. Hoje as tabelas do Regente estão no mesmo banco de `tbl_Zconf_*`, `tbl_mm60` etc., o que mistura acesso, recursos e deadlocks. Usuário com o menor privilégio possível | Média | A |
+| S9 | Token do Git (PAT) gravado em `.git/config` dos robôs: injetar só na hora do comando | Média | M |
+| S10 | Tela para revogar ou girar o token de cada máquina (conferir se já existe) | Média | M |
+| S11 | Robô com usuário dedicado de baixo privilégio e ambiente mínimo, como o Sync exige (usuário do Windows dedicado ao robô) | Média | M/A |
+
+## 2. Desempenho
+
+| ID | Melhoria | Medido | Esforço |
+|---|---|---|---|
+| D1 | Envio de logs em lote. Hoje cerca de 2 s por linha mantém a task "rodando": o Beholder trabalha 0,2 s e fica 16 s. Medir antes e depois; o ajuste anterior foi adiado por segurança | média de 69 s por execução, espera na fila: mediana 14 s, p90 21 s | M |
+| D2 | Prints: menos frequentes, mais rápidos só quando alguém abre a máquina, fora do banco e com retenção de 3 dias (ver `regente-agente-manutencao-prints`) | cerca de 200 KB por máquina a cada 45 s | M |
+| D3 | Retenção e limpeza de `task_logs` e anexos pelo agente de manutenção | 18 milhões de linhas, 896 MB | M |
+| D4 | (Opcional) conexão contínua ou consulta longa para o worker acordar na hora. Ganho pequeno no volume atual | consulta a cada 10 a 15 s | M |
+
+Referência de carga, últimos 7 dias do Regente: 6.547 execuções reais, 6.472 com sucesso, 72 falhas (1,1%), 124,7 h, em 2 máquinas (SRVPMW01RPA14 com 5.008 e SRVVM824 com 1.539). Sync na ALZ, pelo deck: 12.361 execuções, 90h36, 9 máquinas, 16 automações.
+
+## 3. Produto (ideias vindas do Sync)
+
+| ID | Melhoria | Hoje no Regente | Esforço |
+|---|---|---|---|
+| P1 | Itens por execução, com resultado de sucesso, erro de negócio (pede a área) e erro de aplicação (pede o técnico) | só dois contadores por task | M/A |
+| P2 | Diagnóstico "Por que não rodou?" em seis perguntas: máquina online, agendamento ativo, fila, log, item, quando chamar suporte | peças soltas (motivo da espera, Health, logs) | B/M |
+| P3 | Versão fixa no agendamento e rollback trocando a versão | agendamento sempre usa a versão ativa mais nova | B/M |
+| P4 | Alertas de tempo (duração fora da média ± %), máquina offline e tela congelada, por painel e webhook | eventos só por status, retorno e credencial | M |
+| P5 | Gatilhos de entrada: e-mail do Outlook ou arquivo do SharePoint dispara automação (já temos login Microsoft) | não existe | A |
+| P6 | Fila de entrada de itens por Excel, JSON ou API | não existe; depende de P1 | A |
+| P7 | Relatório de passos da execução e exportação para Excel | etapa atual e logs; nada exporta | B/M |
+
+## 4. Máquina e worker (como o worker abre e controla o robô)
+
+Como é hoje: o worker abre o robô com `subprocess.Popen` (console novo), lê só o stdout dele (linhas `MAESTRO {json}`) e, para parar, mata o processo. Por máquina há 1 worker, até 1 task foreground e várias em segundo plano. O Sync organiza por sessão do Windows: um usuário do launcher por sessão (portas 8400 a 8405, até 6 por máquina), cada uma com fila, agendamentos e usuário do Windows dedicados.
+
+| ID | Melhoria | Motivo | Esforço |
+|---|---|---|---|
+| M1 | Job Object para matar a árvore de processos do robô e limpar órfãos na partida | em 02/12 a SRVVM824 tinha janela de console órfã do `BOT_COMPLETAR_API_FOB`; não há Job Object no código | M |
+| M2 | Detectar tela congelada e sessão bloqueada (print que não muda + task sem saída). Ações em etapas: avisar, destravar o robô, reiniciar o worker e, só com opção ligada por máquina, reiniciar o Windows | SRVVM824 ficou congelada por mais de 1 hora com o sinal de vida normal | M |
+| M3 | Checagem da sessão antes de executar: resolução e escala de tela (o Sync fixa 1920 × 1080), sessão desbloqueada, login automático. Falhar cedo com mensagem clara | robôs por imagem dependem de coordenadas | B/M |
+| M4 | Parada graciosa: sinal que o Maestro lê, para o robô fechar a sessão do SAP ou do Citrix, em vez de só matar | evita sessão presa no sistema de destino | M |
+| M5 | Várias sessões do Windows por máquina para rodar foreground em paralelo. Só vale em Windows Server com licença de sessões; as máquinas vistas usam Windows 10 e 11 | hoje 1 foreground por máquina | A, condicional |
+
+## 5. Pendências operacionais
+
+- Atualizar o servidor Linux (código novo do agendador, marca de teste e Health) e reiniciar os serviços.
+- SRVVM824 em manutenção até a TI resolver; AUTO_COMPLETAR_API_FOB e AUTO_LIMITE_CREDITO_PROG_DIARIA estão vinculadas temporariamente à SRVPMW01RPA14 (vínculos 151 e 152); AUTO_APROVACAO_PEDIDOS_DIARIO continua só na SRVVM824 e a execução de 04/12 espera máquina desde as 05:30.
+- Agendamento "Limite de credito - a cada 30 minutos" está pausado depois do erro de senha do SIGAM de 03/12. Reativar quando a senha estiver confirmada e, de preferência, depois de S0.
+- Linux sem Node 20 (aviso) e MCP do orkaflow dando timeout ao abrir (troca do `npx` por `node` direto já feita no `.claude.json`).
+
+## 6. Ordem sugerida
+
+1. S0, S1 e S2: os três mais graves e baratos.
+2. D1 (com medição) e S3.
+3. M1 e M2, que respondem ao travamento da SRVVM824, com P4 para o aviso.
+4. P2 e P3: ganho rápido de operação.
+5. S4 a S7, depois D2 e D3 (agente de manutenção).
+6. P1, S8 e o restante.
+
+## 7. Já feito nesta fase (para contexto)
+
+Tasks de teste/desenvolvimento (`is_test`), rótulos do Health, correção do agendador contra reposição de meses atrasados, tela Atualizações, login Microsoft, desbloqueio de credenciais e Liberar acesso, carga por hora, Database Status, e a troca do conector do MCP.
+
+---
+
+## Pendências anotadas em 06/12/2026 (para corrigir depois)
+
+### S12 — Token do Azure DevOps em texto nas mensagens de erro das tasks
+- **Achado:** quando o worker falha ao clonar o repositório de um bot, a mensagem de erro da task ("Falha ao clonar repositório https://usuario:TOKEN@dev.azure.com/...") guarda o endereço com o token (PAT) em texto. Vistos nas tasks 21679 (FOB MDF-e, 27/06) e 42749 (Log One, 21/10); pode haver outras com o mesmo erro.
+- **Risco:** quem puder ver essas tasks (tela de Tasks, Erros, API, exportar CSV) vê o token.
+- **Para corrigir:**
+  1. Tharles: revogar no Azure DevOps os tokens que aparecem nessas mensagens (e gerar novos se algum repositório ainda depender deles).
+  2. Worker: mascarar `://usuario:token@` antes de montar a mensagem de erro/log (bot_installer e task_executor).
+  3. Backend: mascarar o mesmo padrão ao gravar `final_message`, logs e erros de task (rede de segurança para worker antigo).
+  4. Limpar as mensagens antigas já gravadas (UPDATE em lotes pequenos, só onde houver `://...:...@dev.azure.com`; validar o SQL no dialeto do SQL Server antes de publicar).
+- **Esforço:** pequeno (cerca de 1 a 2 h), sem migração. Publicar backend antes do worker.
+
+---
+
+## Rodada de 07/12/2026 (só local, nada publicado)
+
+| ID | Situação | Observação |
+|---|---|---|
+| S12 | Feito | `app/core/text_masking.py` mascara `://usuario:token@` ao gravar `tasks.final_message`, `task_logs.message` e `task_errors.message/stacktrace` (cobre qualquer caminho, inclusive worker antigo). O worker também mascara a mensagem e o traceback antes de enviar. `scripts/mascarar_tokens_antigos.py` limpa as mensagens antigas (prévia por padrão; `--executar`). Mascarar não invalida o token: **revogar no Azure DevOps** os tokens já vistos |
+| D3 | Feito, desligado | Retenção de `task_logs`: `GET /maintenance/task-logs/preview`, `POST /maintenance/task-logs/purge` (administrador, auditoria), `scripts/limpar_logs_antigos.py` e rotina em segundo plano DESLIGADA (`MAINTENANCE_TASK_LOGS_RETENTION_DAYS`, mínimo 30). Anda 5 tasks por lote e apaga por `task_id` (indexado). Não tem volta |
+| S10 | Sem mudança | Não existe rota de girar token. Desabilitar a máquina já bloqueia o acesso; girar exige o worker receber o token novo (mesmo risco do S3). Hoje o caminho é registrar a máquina de novo como administrador |
+| M3 | Parcial já existente | A checagem de sessão bloqueada já existe no worker (`BLOCK_FOREGROUND_WHEN_SESSION_LOCKED`, desligada). Falta resolução e escala de tela, que pedem uma configuração por robô |
+| S9 | Adiado | Mexe em todos os comandos de Git da instalação e depende de autenticar de verdade no Azure DevOps: testar numa máquina antes |
+| S7 | Adiado | Exigir permissão por módulo nas 25 rotas pode trancar operadores para fora do painel: antes precisa ver quais permissões cada perfil tem em produção |
+
+Ajustes de 06/12 e 07/12 que mudam textos acima: tela parada agora é 15 minutos (não 10); a limpeza de prints usa lotes de 50 (não 200), com pausa de 1 s e até 20 lotes por hora no automático; aviso de máquina offline não repete depois de 6 h; a tela Runners não mostra o print de máquina offline.
+
+### M1 — Job Object (07/12/2026, só local)
+- **Feito no worker:** `app/runtime/robot_guard.py`. Cada robô entra num Job Object do Windows logo depois do `Popen`; na parada remota, no timeout e na inatividade o worker derruba o job (pega até os netos órfãos que o `taskkill /T` não acha) e o `taskkill /T` de sempre continua como reforço. O PID de cada robô vai para `RUNTIME_DIR\robots.json`; na partida o worker encerra os robôs de uma execução anterior que ainda estão vivos (mesmo PID e mesma hora de criação).
+- **O que não muda:** robô que termina sozinho não é tocado; o job não tem "matar ao fechar", então reiniciar o worker não derruba robô por causa dele; qualquer falha do guarda é engolida e o worker volta ao comportamento antigo.
+- **Testado com processos reais** (neto órfão que o `taskkill /T` não derruba e o job derruba). **Falta testar numa máquina** (SRVVM824 primeiro): parar uma task pelo painel e ver se a janela de console do robô fecha. Janela mínima de corrida: processos que o robô abrir nos milissegundos entre o `Popen` e a entrada no job escapam do job.
+- **Publicar:** só worker (nos dois repositórios), sem mudança de backend.
+
+## M2 — Recuperação automática de máquina travada (07/12/2026, worker, só local)
+
+- Novo `app/runtime/auto_recovery.py`. **Desligado por padrão**: cria `config/auto_recovery.json` com `enabled=false` e `restart_windows=false`.
+- O worker mede localmente há quanto tempo o print não muda (hash do print que já tira durante a task). Sem print recente (nos últimos 120 s) não afirma nada, e intervalo entre tasks zera a contagem.
+- Só reinicia o Windows com as duas opções ligadas, tela igual por `frozen_minutes` (mínimo 15, padrão 30), no máximo `max_restarts_per_day` (1) e `cooldown_hours` (6) entre reinícios. Avisa o painel (evento `auto_restart`) antes e dá 120 s de carência (`shutdown /a` cancela). Grava o estado antes de reiniciar para não repetir em laço.
+- Não existe etapa "reiniciar o worker": não destrava a sessão do Windows; o robô travado já cai pelo limite de inatividade e pelo Job Object (M1).
+- Nunca levanta exceção no laço principal; não muda nada para as 38 automações com a opção desligada.
+- Testes: `tests/test_auto_recovery.py` (13). Suíte do worker: 146 OK.
+- Antes de publicar: ligar numa máquina de teste, simular tela igual e conferir o aviso e o cancelamento.
+
+## M4 — Parada graciosa (07/12/2026, worker + Maestro, só local)
+
+- Quando o painel pede parada, o worker cria o arquivo `task_<id>.stop` (variável `ORKAFLOW_STOP_FILE` no robô) e espera até 20 s o robô sair sozinho; depois mata como sempre (Job Object + taskkill).
+- No robô: `maestro.stop_requested` (nova, Maestro 1.1.0). Ex.: `if maestro.stop_requested: fechar_sessao_sap(); break`.
+- Não muda nada para o que existe: robô antigo (sem Maestro) é encerrado na hora, como hoje; robô Maestro que não consulta a propriedade só leva a carência de até 20 s ao ser parado. "Parar à força" (`forced_stop`), timeout e inatividade não esperam.
+- Testes: `tests/test_graceful_stop.py` (9). Suíte do worker: 155 OK.
+- Os venvs dos bots recebem o Maestro 1.1.0 pelo mecanismo de instalação já existente (cópia do pacote); conferir numa máquina antes de publicar.
+
+## M3 — Checagem de tela antes de task foreground (07/12/2026, worker, só local)
+
+- Novo `app/runtime/screen_check.py` + gancho em `task_executor` (só foreground). A sessão bloqueada já era avisada; faltavam resolução e escala.
+- Sem configuração nenhuma: só registra no log da task "Tela da máquina: 1920x1080, escala 100%". Não avisa e não bloqueia, então as 38 automações seguem como estão.
+- `config/screen_requirements.json` (criado vazio na primeira leitura, fora do git): `expected_width`, `expected_height`, `expected_scale_percent` (null = não confere) e `block`. Divergência gera aviso no log da task e evento `foreground_session_warning` (motivo `screen_mismatch`); com `block=true` a task falha cedo com mensagem clara.
+- Falha técnica na leitura nunca acusa problema nem derruba a task.
+- Testes: `tests/test_screen_check.py` (12).
+- Antes de publicar: conferir a leitura real nas máquinas (escala vem do Windows) e só então declarar o esperado por máquina.
+
+## S4 (revogação) — logout passa a invalidar o refresh token (07/12/2026, backend + front, só local)
+
+- Refresh token novo leva um `jti`. Tabela nova `revoked_tokens` (migração `e4a6b8c0d2f3`, só cria tabela; nada existente muda). `POST /auth/logout` aceita `refresh_token` opcional no corpo e o revoga; `POST /auth/refresh` devolve 401 "Sessão encerrada" para token revogado. Linhas vencidas são apagadas em lote pequeno a cada logout.
+- Só aquela sessão é encerrada (outros navegadores/aparelhos seguem). O access token continua valendo até expirar (curta duração).
+- Compatível: logout sem corpo (cliente antigo) continua como antes; tokens emitidos antes do deploy não têm `jti` e valem até vencer; tabela ausente ou erro no banco **não derruba** login nem refresh (falha aberta, vai para o log).
+- Front: o menu do usuário manda o refresh token no logout.
+- Testes: `tests/test_token_revocation.py` (7). Backend 486 OK; build do front OK.
+- **Ordem de publicação:** rodar a migração antes (ou junto) do backend; depois o front. Se o front sair antes do backend, o campo extra é ignorado pelo servidor antigo.
+
+## S7 (resto), S9 e S10 — rodada de 07/12/2026
+
+**S7 feito em modo observação (backend, só local).** As rotas de automações, bots, versões, máquinas, agendamentos, tasks, repositórios, dashboard e logs/erros de task passam por um guard de módulo (`tasks:view`, `bots:edit`...).
+- Só vale para usuário **com perfil**; admin e usuário sem perfil seguem pelo papel, como hoje. Rota fora do mapa não é tocada; erro do próprio guard nunca derruba a requisição.
+- Chave `ENFORCE_MODULE_PERMISSIONS` desligada por padrão: nada é barrado, cada falta é só registrada. `GET /permissions/observed-denials` (admin) mostra quem seria barrado e em quê (memória do processo, zera ao reiniciar).
+- Para ligar: publicar, deixar alguns dias, ajustar os perfis conforme a lista e só então `ENFORCE_MODULE_PERMISSIONS=true` (reverter = desligar a chave).
+- Testes: `tests/test_module_permissions.py` (8). Backend: suíte completa OK.
+
+**S10 (girar token da máquina): não feito.** O desenho seguro existe (token novo pendente, entregue no heartbeat, promovido quando a máquina o usa, o antigo vale até lá), mas exige o worker gravar o token novo no arquivo de configuração e reiniciar, em todas as máquinas. Sem uma máquina de teste, um erro nessa gravação deixaria a máquina sem autenticar. Hoje o caminho continua sendo re-registrar a máquina (já gera token novo) ou desabilitá-la.
+
+**S9 (token do Git fora do `.git/config`): não feito.** O clone usa a URL com o token (`--recursive`, então submódulos também) e todos os comandos seguintes dependem dela (`fetch`, `set-url`). Trocar por cabeçalho de autenticação por comando só se valida contra o Azure DevOps real; testar numa máquina antes. A mitigação do S12 (mascarar nas mensagens) já está feita.

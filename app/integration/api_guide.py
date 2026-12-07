@@ -783,6 +783,23 @@ GUIDE.update({
             {"id": 6, "module": "users", "action": "admin", "description": "Administrar usuários"},
         ],
     },
+    "GET /api/v1/permissions/observed-denials": {
+        "summary": "Quem seria barrado por falta de permissão de módulo (administrador)",
+        "description": (
+            "Rotas de automações, bots, versões, máquinas, agendamentos, tasks, repositórios e dashboard passam a conferir "
+            "a permissão do módulo (`tasks:view`, `bots:edit`...) **só para usuário com perfil**; admin e usuário sem "
+            "perfil seguem pelo papel. Com `ENFORCE_MODULE_PERMISSIONS=false` (padrão) nada é barrado: cada falta é só "
+            "registrada aqui (memória do processo, zera ao reiniciar). `enforcing` mostra se a chave está ligada. "
+            "Use isto para ajustar os perfis antes de ligá-la.\n\n" + _BEARER
+        ),
+        "example_response": {
+            "enforcing": False,
+            "summary": [{"login": "maria", "permission": "bots:edit", "count": 3}],
+            "recent": [
+                {"at": _TS, "user_id": 7, "login": "maria", "permission": "bots:edit", "method": "DELETE", "path": "/api/v1/bots/3"}
+            ],
+        },
+    },
 })
 
 
