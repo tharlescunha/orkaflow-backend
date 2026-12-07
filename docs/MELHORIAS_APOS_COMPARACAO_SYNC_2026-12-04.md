@@ -318,3 +318,11 @@ Os logs de task já tinham limpeza (seção anterior). Faltavam os **anexos** (`
 - Rotina de segundo plano no watchdog, **desligada**: ligar com `MAINTENANCE_ATTACHMENTS_RETENTION_DAYS=60` (por exemplo) no processo dos workers. De hora em hora, no máximo 10 lotes de 20 arquivos, um commit por lote, com pausa; erro da rotina nunca derruba o ciclo do watchdog.
 - Sem migração. Testes: `tests/test_maintenance_attachments.py` (5, com compilação para SQL Server). Backend: 543 OK.
 - Antes de ligar a rotina em produção: rodar a prévia e confirmar com a área que ninguém precisa de planilhas/PDFs com mais de N dias (o anexo é o único lugar onde ficam).
+
+## P7 — Relatório de passos da execução e exportação para Excel (07/12/2026): pronto
+
+- **Passos sem tabela nova:** o Maestro já grava no log da task "Etapa 2 de 4: texto" a cada `maestro.step`. `GET /tasks/{id}/steps` lê esses logs e devolve número, texto, início, fim e duração de cada passo (o fim é o início do próximo; o último vai até o fim da task). Task sem `maestro.step` devolve lista vazia. Limite honesto: o horário é o do log (chegada no servidor), pode diferir do robô em alguns segundos (o lote de logs do D1 aproxima), e os passos somem quando a retenção de logs apaga os logs da task.
+- **Excel:** `GET /tasks/{id}/report.xlsx` devolve um `.xlsx` com quatro abas: Resumo, Passos, Itens (cada `maestro.item`) e Logs (até 5000 linhas em Itens e em Logs). Montado só com a biblioteca padrão (`zipfile`): **nenhuma dependência nova** para instalar no Azure ou no Linux. Textos entram sempre como texto, então nada vira fórmula (`=...` aparece escrito); caracteres de controle são removidos.
+- **Painel:** na tela da task, botão **Exportar Excel** e a seção **Passos da execução** (barra proporcional à duração de cada passo, mesma lista que o relatório). A seção só aparece quando o robô informou passos.
+- Código: `app/services/task_report_service.py`; front: `services/api/tasks.ts` e `pages/tasks/task-detail-page.tsx`. Testes: `tests/test_task_report.py` (6, incluindo abrir o zip e ler o XML). Backend 549 OK; front: tipos e lint limpos. **Não abri o `.xlsx` no Excel** nem a tela no navegador contra a API: conferir na primeira task real depois de publicar.
+- Não coberto: exportar a lista de tasks inteira para Excel (hoje só a execução individual) e exportar a fila de entrada.

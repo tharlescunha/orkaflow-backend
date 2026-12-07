@@ -174,6 +174,24 @@ class TaskItemsResponse(OrkaBaseSchema):
     system_error: int
 
 
+class TaskStepRead(OrkaBaseSchema):
+    number: int
+    total: int | None = None
+    text: str = ""
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+    duration_seconds: float | None = None
+
+
+class TaskStepsResponse(OrkaBaseSchema):
+    """Passos da execução (maestro.step) com a duração de cada um."""
+
+    task_id: int
+    steps: list[TaskStepRead]
+    total_seconds: float | None = None
+    note: str
+
+
 class TaskChildRead(OrkaBaseSchema):
     id: int
     automation_id: int

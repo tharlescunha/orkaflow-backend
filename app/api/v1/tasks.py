@@ -16,7 +16,9 @@ from app.schemas.task import (
     TaskManualCreateResponse,
     TaskParameterListResponse,
     TaskRead,
+    TaskStepsResponse,
 )
+from app.services.task_report_service import TaskReportService
 from app.services.task_service import TaskService
 
 router = APIRouter(prefix="/tasks", tags=["Tasks"])
@@ -127,6 +129,23 @@ def list_task_items(
     service: TaskService = Depends(get_task_service),
 ):
     return service.list_task_items(task_id, status=status, limit=limit)
+
+
+@router.get("/{task_id}/steps", response_model=TaskStepsResponse)
+def list_task_steps(task_id: int, db: Session = Depends(get_db)):
+    """Passos da execução (maestro.step) com início, fim e duração de cada um. Task sem passos devolve lista vazia."""
+    return TaskReportService(db).steps(task_id)
+
+
+@router.get("/{task_id}/report.xlsx")
+def download_task_report(task_id: int, db: Session = Depends(get_db)):
+    """Relatório da execução em Excel: resumo, passos, itens e logs (até 5000 linhas por aba)."""
+    content, filename = TaskReportService(db).build_xlsx(task_id)
+    return Response(
+        content=content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}", "Cache-Control": "no-store"},
+    )
 
 
 @router.get("/{task_id}/attachments", response_model=TaskAttachmentListResponse)

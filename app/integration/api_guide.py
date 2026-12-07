@@ -1882,6 +1882,29 @@ GUIDE.update({
         "description": "Item `business_error`, `system_error` ou `canceled` volta para `pending` (tentativas zeradas). 422 se já houver item pendente com a mesma `ref`.\n\n" + _BEARER,
         "example_response": {"id": 5, "ref": "PED-1234", "payload": None, "status": "pending", "task_id": None, "attempts": 0, "message": None, "created_at": "2026-12-07T13:44:00Z"},
     },
+    "GET /api/v1/tasks/{task_id}/steps": {
+        "summary": "Passos da execução com a duração de cada um",
+        "description": (
+            "Passos que o robô informou com `maestro.step(n, total, texto)`: número, texto, início, fim e duração em "
+            "segundos (o fim de um passo é o início do próximo; o último vai até o fim da task). Vêm dos logs da task, "
+            "então os horários são os de chegada no servidor (podem diferir do robô em alguns segundos) e somem se os "
+            "logs forem apagados pela retenção. Task sem passos devolve lista vazia. 404 se a task não existe.\n\n" + _BEARER
+        ),
+        "example_response": {
+            "task_id": 42730,
+            "steps": [{"number": 1, "total": 2, "text": "Varrendo a fila no banco", "started_at": "2026-12-07T14:42:30Z", "ended_at": "2026-12-07T14:42:48Z", "duration_seconds": 18.0}],
+            "total_seconds": 22.0,
+            "note": "Horários vêm dos logs (chegada no servidor): podem diferir do robô em alguns segundos.",
+        },
+    },
+    "GET /api/v1/tasks/{task_id}/report.xlsx": {
+        "summary": "Relatório da execução em Excel",
+        "description": (
+            "Devolve um arquivo `.xlsx` com quatro abas: Resumo (automação, máquina, situação, horários, itens, mensagem "
+            "final), Passos (com duração), Itens (resultado de cada `maestro.item`) e Logs. Até 5000 linhas em Itens e em "
+            "Logs. Os textos entram sempre como texto (nada vira fórmula). 404 se a task não existe.\n\n" + _BEARER
+        ),
+    },
     "GET /api/v1/tasks/{task_id}/items": {
         "summary": "Itens da execução com o resultado de cada um (sucesso, erro de negócio, erro de aplicação)",
         "description": (
