@@ -34,6 +34,11 @@ class ScreenWatch:
             if changed:
                 self._alerted.discard(runner_id)
 
+    def last_digest(self, runner_id: int) -> str | None:
+        with self._lock:
+            state = self._state.get(runner_id)
+        return state[0] if state else None
+
     def claim_alert(self, runner_id: int, now: datetime, threshold_seconds: int) -> int | None:
         """Devolve há quantos segundos a tela está parada se passou do limite e ainda não avisou; senão None.
 

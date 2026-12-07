@@ -188,13 +188,20 @@ class WorkerService:
         now = datetime.now(UTC)
 
         # Tela congelada: o resumo da imagem que não muda por muito tempo (ver screen_watch).
-        screen_watch.observe(runner.id, hashlib.md5(image_bytes, usedforsecurity=False).hexdigest(), now)
+        digest = hashlib.md5(image_bytes, usedforsecurity=False).hexdigest()
 
-        runner.last_screenshot_image = image_bytes
-        runner.last_screenshot_at = now
+        # D2: imagem igual à última já gravada (tela parada é o caso comum): só avança o horário, sem regravar o blob de
+        # ~200 KB. Só vale se a API já guardou esta mesma imagem (memória da instância); na dúvida grava normalmente.
+        if screen_watch.last_digest(runner.id) == digest and runner.last_screenshot_at is not None:
+            runner.last_screenshot_at = now
+        else:
+            runner.last_screenshot_image = image_bytes
+            runner.last_screenshot_at = now
 
         self.db.add(runner)
         self.db.commit()
+        # Só depois do commit: se a gravação falhar, a próxima tentativa não é pulada como "igual".
+        screen_watch.observe(runner.id, digest, now)
         self.db.refresh(runner)
         self._alert_if_screen_frozen(runner, now)
 

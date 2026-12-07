@@ -224,3 +224,10 @@ Ajustes de 06/12 e 07/12 que mudam textos acima: tela parada agora é 15 minutos
 - Front: campos de sentido e percentual no formulário de evento e resumo na lista.
 - Testes: `tests/test_duration_alert.py` (11). Backend 511 OK; build do front OK (tela não conferida no navegador).
 - Com isso o P4 fica completo (máquina offline, tela parada e duração).
+
+## D2 (resto) — Print da máquina sem regravar imagem repetida (07/12/2026, backend, só local)
+
+- O que mudou: quando o print que chega é idêntico ao último que a API gravou (tela parada ou robô esperando, o caso comum), o backend só avança `last_screenshot_at` e **não regrava** o blob de ~200 KB. Imagem nova, primeira vez e reinício da API gravam como sempre. O resumo só é marcado como "já gravado" depois do commit: falha no banco não faz a próxima tentativa ser pulada.
+- Efeito: menos escrita no Azure SQL por máquina com tarefa ativa; nenhuma mudança visível na tela, na detecção de tela parada ou no worker. Testes: 4 novos em `tests/test_screen_watch.py`; backend 518 OK.
+- Já existia: o print da máquina é **uma** linha por máquina (sobrescrita, não cresce), só sai do banco quando alguém abre a tela (`deferred`), o worker só tira print com task ativa, e a limpeza de prints de erro antigos (retenção de 3 dias) está pronta e desligada.
+- Não feito, depende de decisão: (1) intervalo do print (10 s hoje): subir para 20 a 30 s deixa a tela ao vivo menos fresca; (2) "mais rápido só quando alguém abre a máquina" exige o backend avisar o worker (coluna nova ou memória compartilhada entre instâncias) e mudar o laço de prints do worker em todas as máquinas; (3) "fora do banco" (disco/armazenamento) exige armazenamento compartilhado entre instâncias da API. O ganho já obtido acima cobre o custo principal.

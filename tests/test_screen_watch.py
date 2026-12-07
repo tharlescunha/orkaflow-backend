@@ -77,5 +77,70 @@ class ScreenshotUploadTests(unittest.TestCase):
         self.assertIsNone(RunnerService(self.db)._build_runner_read(runner).screen_frozen_seconds)
 
 
+class ScreenshotBlobWriteTests(ScreenshotUploadTests):
+    """D2: tela igual não regrava o blob de ~200 KB; imagem nova, primeira vez e reinício da API gravam normalmente."""
+
+    def _blob_updates(self):
+        from sqlalchemy import event
+
+        statements = []
+
+        def capture(conn, cursor, statement, parameters, context, executemany):
+            if statement.lstrip().upper().startswith("UPDATE") and "last_screenshot_image" in statement:
+                statements.append(statement)
+
+        event.listen(self.db.get_bind(), "before_cursor_execute", capture)
+        self.addCleanup(event.remove, self.db.get_bind(), "before_cursor_execute", capture)
+        return statements
+
+    def _stored(self):
+        self.db.expire_all()
+        return self.db.get(type(self.runner), self.runner.id)
+
+    def test_same_image_only_advances_the_time(self):
+        self._upload(b"tela-a")
+        first_at = self._stored().last_screenshot_at
+        writes = self._blob_updates()
+        self._upload(b"tela-a")
+        self._upload(b"tela-a")
+        self.assertEqual(writes, [])  # nenhum UPDATE com o blob
+        runner = self._stored()
+        self.assertEqual(runner.last_screenshot_image, b"tela-a")
+        self.assertGreater(runner.last_screenshot_at, first_at)
+
+    def test_new_image_is_written(self):
+        self._upload(b"tela-a")
+        self._upload(b"tela-b")
+        self.assertEqual(self._stored().last_screenshot_image, b"tela-b")
+        self._upload(b"tela-b")
+        self.assertEqual(self._stored().last_screenshot_image, b"tela-b")
+
+    def test_after_an_api_restart_the_image_is_written_again(self):
+        self._upload(b"tela-a")
+        screen_watch.forget(self.runner.id)  # reiniciar a API zera a memória
+        writes = self._blob_updates()
+        self._upload(b"tela-a")
+        self.assertEqual(len(writes), 1)
+
+    def test_failed_write_does_not_make_the_next_one_be_skipped(self):
+        self._upload(b"tela-a")
+        original_commit = self.db.commit
+        calls = {"n": 0}
+
+        def flaky():
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise RuntimeError("banco indisponível")
+            return original_commit()
+
+        self.db.commit = flaky
+        with self.assertRaises(RuntimeError):
+            self._upload(b"tela-b")
+        self.db.rollback()
+        self.db.commit = original_commit
+        self._upload(b"tela-b")
+        self.assertEqual(self._stored().last_screenshot_image, b"tela-b")
+
+
 if __name__ == "__main__":
     unittest.main()
