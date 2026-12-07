@@ -16,6 +16,7 @@ from app.models.task import Task
 from app.repositories.task_repository import TaskRepository
 from app.services.capacity_service import (
     CapacityService,
+    foreground_group_key,
     normalize_host,
     runner_max_concurrency,
 )
@@ -182,16 +183,16 @@ class DispatchService:
     @staticmethod
     def _build_host_groups(runners) -> dict[int, list[int]]:
         runners = list(runners)
-        by_host: dict[str, list[int]] = defaultdict(list)
+        by_key: dict[str, list[int]] = defaultdict(list)
         for runner in runners:
-            host = normalize_host(runner.host_name)
-            if host:
-                by_host[host].append(runner.id)
+            key = foreground_group_key(runner)
+            if key:
+                by_key[key].append(runner.id)
 
         groups: dict[int, list[int]] = {}
         for runner in runners:
-            host = normalize_host(runner.host_name)
-            groups[runner.id] = by_host[host] if host else [runner.id]
+            key = foreground_group_key(runner)
+            groups[runner.id] = by_key[key] if key else [runner.id]
         return groups
 
     @staticmethod

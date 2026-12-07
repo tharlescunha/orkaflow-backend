@@ -58,6 +58,11 @@ class Settings(BaseSettings):
     # S7: permissão por módulo nas rotas sem permissão própria. Desligado = só observa (ver core/permission_observer.py).
     enforce_module_permissions: bool = Field(False, alias="ENFORCE_MODULE_PERMISSIONS")
 
+    # M5: foreground paralelo por SESSÃO do Windows. Desligado (padrão) = 1 foreground por máquina (host), como sempre.
+    # Ligado: runners do mesmo host com usuário do Windows (os_user) diferente contam separado. Só serve em Windows Server
+    # com sessões RDP simultâneas licenciadas, um worker por sessão (ver docs, seção M5).
+    foreground_per_session: bool = Field(False, alias="FOREGROUND_PER_SESSION")
+
     # Tela de Logs: dias que as linhas do worker.log das máquinas ficam no banco.
     runner_log_retention_days: int = Field(3, ge=1, alias="RUNNER_LOG_RETENTION_DAYS")
 

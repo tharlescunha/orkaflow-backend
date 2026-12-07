@@ -12,6 +12,7 @@ from collections import defaultdict
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.domain.enums import RunnerStatus
 from app.models.bot import Bot
 from app.models.bot_version import BotVersion
@@ -55,6 +56,19 @@ def normalize_host(host_name: str | None) -> str | None:
     return host or None
 
 
+def foreground_group_key(runner) -> str | None:
+    """Chave de exclusão do foreground: a máquina (host) ou, com FOREGROUND_PER_SESSION ligado e usuário do Windows
+    conhecido, host + usuário (cada sessão do Windows tem a sua tela). None = runner sem host (grupo só dele)."""
+    host = normalize_host(runner.host_name)
+    if host is None:
+        return None
+    if settings.foreground_per_session:
+        user = (getattr(runner, "os_user", None) or "").strip().lower()
+        if user:
+            return f"{host}|{user}"
+    return host
+
+
 class CapacityService:
     def __init__(self, db: Session):
         self.db = db
@@ -89,8 +103,13 @@ class CapacityService:
         host = normalize_host(runner.host_name)
         if host is None:
             return [runner.id]
-        stmt = select(Runner.id).where(func.lower(func.trim(Runner.host_name)) == host)
-        ids = [row for row in self.db.execute(stmt).scalars().all()]
+        key = foreground_group_key(runner)
+        if key == host:
+            stmt = select(Runner.id).where(func.lower(func.trim(Runner.host_name)) == host)
+            ids = [row for row in self.db.execute(stmt).scalars().all()]
+        else:  # por sessão: só os runners do mesmo host E do mesmo usuário do Windows
+            stmt = select(Runner).where(func.lower(func.trim(Runner.host_name)) == host)
+            ids = [r.id for r in self.db.execute(stmt).scalars().all() if foreground_group_key(r) == key]
         if runner.id not in ids:
             ids.append(runner.id)
         return ids

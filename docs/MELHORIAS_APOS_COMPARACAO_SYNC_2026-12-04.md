@@ -257,3 +257,13 @@ Roteiro da troca (a fazer fora do horário de uso, com o usuário avisado; **nad
 4. Trocar `DB_*` no Azure (e no Linux) para o banco novo e subir. O banco antigo fica intacto como volta: reverter é trocar a conexão de volta.
 5. Só depois de alguns dias estáveis, apagar as tabelas do Regente do banco de negócio.
 - Atenção: os pools do Azure e do Linux apontam para o mesmo banco hoje; trocar um sem o outro faz dois "Regentes" com dados diferentes. Trocar os dois juntos, com tudo parado.
+
+## M5 — Foreground paralelo por sessão do Windows (07/12/2026): pronto, desligado por padrão
+
+Hoje a máquina (host) aceita **um** robô foreground por vez. Em Windows Server com sessões RDP simultâneas licenciadas, dá para rodar um robô por sessão. Duas chaves, ambas **desligadas**; ligadas, mudam só o que está descrito aqui.
+
+- **Backend** (`FOREGROUND_PER_SESSION=true` no ambiente): `capacity_service.foreground_group_key` e `dispatch_service._build_host_groups` passam a contar o foreground por `host|usuário do Windows` (`os_user`, informado pelo heartbeat do worker). Runner sem `os_user` conhecido continua agrupado só pelo host (comportamento de sempre). Desligada, nada muda.
+- **Worker** (`config/session_isolation.json` com `"enabled": true`): a limpeza de processos (`cleanup.kill_image`) deixa de usar `taskkill /IM` (que atinge o processo de **todas** as sessões) e encerra só processos do mesmo usuário Windows do worker, com os filhos (`kill_image_in_my_session`, via psutil). O arquivo é criado desligado na primeira leitura; valor que não seja `true` (ou arquivo quebrado) = desligado.
+- **Como usar**: um worker por sessão, cada um registrado como runner próprio, com `os_user` diferente. Ligar a chave do worker **antes** do backend nessas máquinas, senão a limpeza de um worker derruba o robô da outra sessão.
+- Máquinas vistas: SRVVM824 (10.0.17763, rpa.kairos01) e SRVPMW01RPA14 (10.0.26100, rpaalz.crm02). Só vale onde a licença de RDP simultâneo existir.
+- **Não validado** em máquina com várias sessões. Testes: `tests/test_foreground_per_session.py` (backend, 5) e `tests/test_session_isolation.py` (worker, 8; nenhum encerra processo real). Suítes: backend 526 OK, worker 183 OK.
