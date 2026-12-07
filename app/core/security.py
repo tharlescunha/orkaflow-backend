@@ -55,6 +55,7 @@ def create_refresh_token(subject: str | int) -> str:
         "sub": str(subject),
         "type": "refresh",
         "exp": expire,
+        "jti": secrets.token_urlsafe(16),  # identifica este refresh token para poder revogá-lo no logout
     }
 
     return jwt.encode(

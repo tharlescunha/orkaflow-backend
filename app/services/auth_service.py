@@ -8,6 +8,7 @@ from app.core.security import (
     verify_password,
 )
 from app.repositories.user_repository import UserRepository
+from app.services import token_revocation_service
 
 
 class AuthService:
@@ -56,6 +57,9 @@ class AuthService:
         if not user_id:
             raise UnauthorizedException("Token inválido.")
 
+        if token_revocation_service.is_revoked(self.db, payload.get("jti")):
+            raise UnauthorizedException("Sessão encerrada. Entre novamente.")
+
         user = self.user_repo.get_by_id(int(user_id))
         if not user:
             raise UnauthorizedException("Usuário não encontrado.")
@@ -74,6 +78,16 @@ class AuthService:
             "refresh_token": new_refresh_token,
             "token_type": "bearer",
         }
+
+    def logout(self, refresh_token: str | None) -> None:
+        """Encerra a sessão: o refresh token informado deixa de renovar. Sem token ou token inválido: não faz nada."""
+        if not refresh_token:
+            return
+        try:
+            payload = decode_token(refresh_token)
+        except ValueError:
+            return
+        token_revocation_service.revoke(self.db, payload)
 
     def get_me(self, user_id: int):
         user = self.user_repo.get_by_id(user_id)

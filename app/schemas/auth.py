@@ -12,6 +12,11 @@ class RefreshTokenRequest(OrkaBaseSchema):
     refresh_token: str = Field(..., min_length=1)
 
 
+class LogoutRequest(OrkaBaseSchema):
+    # Opcional: sem ele o logout continua só "lógico" (cliente antigo). Com ele, o refresh token deixa de renovar.
+    refresh_token: str | None = Field(default=None, max_length=4000)
+
+
 class TokenResponse(OrkaBaseSchema):
     access_token: str
     refresh_token: str

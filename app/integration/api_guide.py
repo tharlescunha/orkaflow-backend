@@ -532,10 +532,12 @@ GUIDE.update({
     "POST /api/v1/auth/logout": {
         "summary": "Logout lógico (o cliente descarta os tokens)",
         "description": (
-            "Apenas confirma o logout: o backend **não** invalida o JWT (ele continua válido até expirar). "
+            "Se o corpo trouxer `refresh_token`, ele é revogado: deixa de renovar a sessão (`/auth/refresh` devolve 401). "
+            "O access token continua valendo até expirar (curta duração). Sem corpo, só confirma (cliente antigo). "
             "O cliente deve apagar o access e o refresh token. Para cortar o acesso de um token de "
-            "integração use `DELETE /api/v1/api-tokens/{token_id}`.\n\nPúblico, sem corpo."
+            "integração use `DELETE /api/v1/api-tokens/{token_id}`.\n\nPúblico."
         ),
+        "example_request": {"refresh_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.exemplo-refresh.assinatura"},
         "example_response": {"message": "Logout lógico realizado com sucesso."},
     },
 })

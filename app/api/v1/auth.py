@@ -8,6 +8,7 @@ from app.core.login_throttle import login_throttle, throttle_key
 from app.schemas.auth import (
     AuthConfigRead,
     LoginRequest,
+    LogoutRequest,
     MeResponse,
     MicrosoftLoginRequest,
     RefreshTokenRequest,
@@ -68,5 +69,9 @@ def me(current_user=Depends(get_current_user)):
 
 
 @router.post("/logout", response_model=MessageResponse)
-def logout():
+def logout(
+    payload: LogoutRequest | None = None,
+    db: Session = Depends(get_db),
+):
+    AuthService(db).logout(payload.refresh_token if payload else None)
     return {"message": "Logout lógico realizado com sucesso."}
