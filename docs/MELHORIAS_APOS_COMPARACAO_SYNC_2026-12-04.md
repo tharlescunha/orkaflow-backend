@@ -421,3 +421,25 @@ Foram rodados agentes independentes: um para quebrar o backend, um de estresse c
 Resultado: nenhum erro 500, nenhuma task em duas máquinas, nenhuma automação com duas tasks abertas, rotação de token coerente (64 trocas), sem vazamento de conexões. Corrigido: "Rodar de novo" só recupera segredo da task original da mesma automação; refs que só mudam de caixa contam como repetidas (índice do SQL Server não diferencia); `GIT_ALLOWED_HOSTS` recusa `..`; corrida no `retry` da fila e no vencimento de credencial; aviso só conta se virou disparo; a varredura da fila espera 5 min depois da task encerrada (o resultado tardio do robô ainda chega); task encerrada não reserva itens da fila; alerta de fila sem inanição e sem perder aviso se o commit falhar; limite de login cheio não destrava quem está bloqueado; telas (escopo de eventos de sistema, cartão de vencimento, parser e arquivo da fila). Backend 651 OK, worker 232 OK.
 
 **Conhecido e não corrigido:** dois processos de fundo ao mesmo tempo (o gatilho de entrada poderia enfileirar o mesmo e-mail duas vezes; hoje só o watchdog faz a leitura, e a documentação proíbe processo duplo); corridas reais com UPDLOCK/HOLDLOCK do SQL Server não foram reproduzidas (os testes usam SQLite). Sugestões do revisor para a próxima rodada: conferência de schema na subida, batimento dos serviços de fundo no banco, retentativa inteligente, caixa de saída do resultado no worker, escopo em tokens de integração, trava de processo único.
+
+## Top 10 do revisor (09/12/2026, decisão do responsável: "Top 1 a 10")
+
+Tudo abaixo vem **desligado ou sem efeito** até alguém ligar; nenhuma tela ou rota existente muda de comportamento. Tabelas novas e isoladas (nenhuma coluna nova em tabela existente).
+
+| # | Item | O que é | Como liga |
+|---|------|---------|-----------|
+| 1 | ES3 schema | Na subida e em `/health` e `/ops/status`: banco `ok`, `behind` (faltam migrações) ou `unknown`. Só avisa no log | `SCHEMA_CHECK_STRICT=true` faz o serviço recusar subir com banco atrasado |
+| 2 | ES1+UX1 batimento no banco | Cada serviço de fundo grava o batimento em `background_heartbeats` (no máx. a cada 20 s); aviso vermelho no topo do painel quando um serviço para ou o banco está atrasado | Automático; servidor antigo (404) é ignorado pela tela |
+| 3 | AU1 retentativa inteligente | Não retenta erro de negócio/validação; atraso dobra (teto 30 min); tenta em outra máquina livre | `SMART_RETRY=true` |
+| 4 | AU2 caixa de saída (worker) | Se o robô terminou bem e a rede falha ao avisar, o aviso fica em `runtime/outbox` e é reenviado a cada batimento; recusa 4xx não fica | Ligada por padrão no worker; `ORKAFLOW_FINISH_OUTBOX=0` desliga |
+| 5 | SG1 escopo de token | Token novo pode ser `full` (padrão, como sempre), `operate` (sem usuários, perfis, tokens, configurações, manutenção nem revelar segredo) ou `read` (só GET). Vale também nas ferramentas diretas do MCP | Escolha na criação; `API_TOKEN_MAX_DAYS` limita a validade dos novos |
+| 6 | ES2 processo único | Concessão `background_leases`: o segundo processo de fundo espera o primeiro | `BACKGROUND_LEASE_ENABLED=true` |
+| 7 | UX7 saúde da máquina | Disco livre, início do worker e recursos ligados, vindos do batimento (`runner_health_infos`); cartão na tela da máquina com **Girar token** | Automático com worker novo |
+| 8 | AU4/AU3 disjuntor e quarentena | N falhas técnicas seguidas bloqueiam a automação (meia-abertura sozinha e fecha ao dar certo); N falhas em 2+ automações colocam a máquina em manutenção. Eventos `automation_breaker` e `runner_quarantine`; liberar em `/ops/protections/.../release` (admin, auditado) | `AUTOMATION_BREAKER_FAILURES`, `AUTOMATION_BREAKER_COOLDOWN_MINUTES`, `RUNNER_QUARANTINE_FAILURES`, `RUNNER_QUARANTINE_MINUTES` (0 = desligado) |
+| 9 | UX2 erros agrupados | `GET /ops/errors/grouped` e cartão "Erros agrupados por causa" na tela Erros | Automático |
+| 10 | SG2 + ES5 | Worker apaga `task_*` antigos de `tmp` na partida (guardam parâmetros/credenciais); `SET LOCK_TIMEOUT` opcional e repetição em deadlock 1205 no batimento | `DB_LOCK_TIMEOUT_MS` (0 = desligado) |
+
+**Migrações para o deploy, em ordem:** `e4a6b8c0d2f3`, `f5b7c9d1e3a4`, `a6c8e0f2b4d6`, `b7d9f1a3c5e7`, `c8e0f2a4b6d8`, `d9f1a3c5e7b9`, `e0a2c4e6f8b1`, `f1b3d5a7c9e2` (batimento/concessão), `a2c4e6f8b0d3` (proteções), `b3d5f7a9c1e4` (escopo de token), `c4e6a8b0d2f5` (saúde da máquina). O código novo funciona (sem as funções novas) mesmo antes das migrações: toda leitura das tabelas novas falha aberta.
+
+**Rotas novas** (todas com guia em `/integration`): `GET /ops/status`, `GET /ops/protections`, `POST /ops/protections/{kind}/{id}/release`, `GET /ops/errors/grouped`, `GET /ops/runner-health`.
+Testes: `tests/test_rodada_quatorze_backend.py` (26) e `tests/test_rodada_quatorze_worker.py` (11).
