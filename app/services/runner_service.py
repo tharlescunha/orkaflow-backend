@@ -7,7 +7,8 @@ from app.repositories.runner_repository import RunnerRepository
 from app.services.screen_watch import screen_watch
 from app.services.task_rules import MAX_CONCURRENCY_CAP, MIN_CONCURRENCY
 from app.schemas.runner import RunnerConfigUpdate, RunnerCreate, RunnerRead, RunnerUpdate
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+import logging
 from app.services.task_rules import as_aware, release_waiting_tasks_of_runner, runner_in_maintenance
 from app.schemas.runner_overview import (
     RunnerOverviewLinkedBot,
@@ -21,6 +22,9 @@ from app.schemas.runner_overview import (
     RunnerOverviewTaskItem,
     RunnerOverviewUtilization,
 )
+
+logger = logging.getLogger(__name__)
+
 
 class RunnerService:
     def __init__(self, db: Session):
@@ -294,6 +298,19 @@ class RunnerService:
         if registered_seconds > 0:
             utilization_percent = round((execution_seconds / registered_seconds) * 100, 2)
 
+        # Últimas 24 h, igual ao Dashboard (período "1d"): o mesmo número nas duas telas.
+        window_from = now - timedelta(hours=24)
+        execution_seconds_24h = 0
+        utilization_percent_24h = 0.0
+        try:
+            execution_seconds_24h = self.repo.get_total_execution_seconds(runner_id=runner_id, date_from=window_from)
+            window_base = window_from if window_from > created_at else created_at
+            window_seconds = int((now - window_base).total_seconds())
+            if window_seconds > 0:
+                utilization_percent_24h = round((execution_seconds_24h / window_seconds) * 100, 2)
+        except Exception:  # noqa: BLE001 - número extra: nunca derruba a visão da máquina
+            logger.exception("Não consegui calcular a utilização das últimas 24 h da máquina %s", runner_id)
+
         oldest_waiting_seconds = None
         if oldest_waiting and oldest_waiting.created_at:
             oldest_waiting_seconds = int((now - oldest_waiting.created_at).total_seconds())
@@ -351,6 +368,8 @@ class RunnerService:
                 registered_seconds=registered_seconds,
                 execution_seconds=execution_seconds,
                 utilization_percent=utilization_percent,
+                execution_seconds_24h=execution_seconds_24h,
+                utilization_percent_24h=utilization_percent_24h,
             ),
             queue=RunnerOverviewQueue(
                 waiting_tasks_count=counts["waiting_tasks_count"],

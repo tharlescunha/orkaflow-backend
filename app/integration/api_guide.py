@@ -974,7 +974,11 @@ GUIDE.update({
             "Visão detalhada de um runner: contagem de tasks por status, utilização, fila (task mais antiga "
             "esperando), última execução, bots vinculados, tasks rodando agora e as 10 mais recentes.\n\n"
             "Query: `date_from`, `date_to` (ISO 8601), `task_status`, `automation_id` filtram as contagens e "
-            "a lista de recentes. 404 se a máquina não existe.\n\n" + _BEARER
+            "a lista de recentes. 404 se a máquina não existe.\n\n"
+            "`utilization` traz dois números: `utilization_percent` (no período pedido; sem `date_from`, desde o "
+            "cadastro da máquina) e `utilization_percent_24h` (sempre nas últimas 24 h, a mesma conta do Dashboard). "
+            "A conta é soma da duração das tasks ÷ tempo da janela, então passa de 100% quando há tasks em "
+            "paralelo.\n\n" + _BEARER
         ),
         "example_response": {
             "runner": {
@@ -990,7 +994,10 @@ GUIDE.update({
                 "canceled_tasks_count": 2, "forced_stop_tasks_count": 1, "executed_total_count": 380,
                 "success_total_count": 371, "error_total_count": 7,
             },
-            "utilization": {"registered_seconds": 17280000, "execution_seconds": 4060800, "utilization_percent": 23.5},
+            "utilization": {
+                "registered_seconds": 17280000, "execution_seconds": 4060800, "utilization_percent": 23.5,
+                "execution_seconds_24h": 18000, "utilization_percent_24h": 20.83,
+            },
             "queue": {
                 "waiting_tasks_count": 1, "oldest_waiting_task_id": 42730,
                 "oldest_waiting_automation_name": "Estoque PO", "oldest_waiting_since": "2026-10-21T13:44:00Z",

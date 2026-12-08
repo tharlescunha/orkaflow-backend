@@ -64,6 +64,10 @@ class RunnerOverviewUtilization(BaseModel):
     registered_seconds: int = 0
     execution_seconds: int = 0
     utilization_percent: float = 0.0
+    # Mesma conta do Dashboard (soma da duração das tasks ÷ tempo da janela), sempre nas últimas 24 h,
+    # para o número da máquina bater com o do Dashboard. Pode passar de 100% quando há tasks em paralelo.
+    execution_seconds_24h: int = 0
+    utilization_percent_24h: float = 0.0
 
 
 class RunnerOverviewRunnerInfo(BaseModel):
