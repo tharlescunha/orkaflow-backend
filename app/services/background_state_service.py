@@ -127,6 +127,18 @@ def alembic_head() -> str | None:
         return None
 
 
+def _known_revision(rev: str) -> bool:
+    try:
+        from alembic.config import Config
+        from alembic.script import ScriptDirectory
+
+        cfg = Config(str(PROJECT_ROOT / "alembic.ini"))
+        cfg.set_main_option("script_location", str(PROJECT_ROOT / "alembic"))
+        return ScriptDirectory.from_config(cfg).get_revision(rev) is not None
+    except Exception:  # noqa: BLE001
+        return True
+
+
 def schema_status(db: Session, *, force: bool = False) -> dict[str, Any]:
     """{status: ok|behind|unknown, current, head}. 'behind' = o banco está numa migração anterior à do código."""
     global _schema_cache
@@ -139,7 +151,11 @@ def schema_status(db: Session, *, force: bool = False) -> dict[str, Any]:
         current = db.execute(text("SELECT version_num FROM alembic_version")).scalar()
         result.update(current=current, head=head)
         if head and current:
-            result["status"] = "ok" if current == head else "behind"
+            if current == head:
+                result["status"] = "ok"
+            elif _known_revision(current):
+                result["status"] = "behind"
+            # revisão que o código não conhece = banco à frente (rollback do código): não é "atrasado"
     except Exception:  # noqa: BLE001
         db.rollback()
     _schema_cache = (now, result)
@@ -174,10 +190,15 @@ def acquire_lease(db: Session, name: str = "background", ttl_seconds: int = 60, 
     except IntegrityError:
         db.rollback()
         return False  # outro processo criou primeiro
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
         db.rollback()
-        logger.warning("Concessão do processo de fundo indisponível; seguindo sem ela", exc_info=True)
-        return True
+        text_ = str(getattr(exc, "orig", exc)).lower()
+        if "no such table" in text_ or "invalid object name" in text_:
+            logger.warning("Concessão do processo de fundo indisponível (migração pendente); seguindo sem ela")
+            return True
+        # Erro passageiro de banco (lock, deadlock): não assume; tenta de novo no próximo ciclo em vez de arriscar dois processos.
+        logger.warning("Não foi possível confirmar a concessão do processo de fundo; esperando", exc_info=True)
+        return False
 
 
 def release_lease(db: Session, name: str = "background", holder: str | None = None) -> None:

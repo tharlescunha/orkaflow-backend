@@ -113,7 +113,7 @@ class SmartRetryTests(RetryBase):
         self._error(task, ErrorCategory.TECHNICAL)
         with mock.patch.object(settings, "smart_retry", True):
             new = schedule_retry_if_applicable(self.db, task)
-        self.assertEqual(outra.id, new.runner_id)  # não repete na máquina que falhou
+        self.assertIsNone(new.runner_id)  # com atraso não fixa máquina (ela poderia ficar indisponível até lá)
         self.assertGreater(new.requested_start_at.replace(tzinfo=UTC), datetime.now(UTC) + timedelta(seconds=250))
 
     def test_backoff_dobra_com_teto(self):
@@ -325,3 +325,54 @@ class OpsTests(unittest.TestCase):
         with self.assertRaises(OperationalError):
             retry_on_deadlock(other, pause=0)
         self.assertEqual(1, len(calls))
+
+
+class ReleaseNotUndoneTests(ProtectionTests):
+    def test_liberar_disjuntor_nao_reabre_no_ciclo_seguinte(self):
+        with mock.patch.object(settings, "automation_breaker_failures", 3):
+            for _ in range(3):
+                self._fail()
+            svc = AutoProtectionService(self.db)
+            svc.evaluate_breakers()
+            self.db.commit()
+            svc.release("breaker", self.auto.id)
+            self.assertIsNone(breaker_blocked_reason(self.db, self.auto.id))
+            svc.evaluate_breakers(datetime.now(UTC) + timedelta(seconds=60))  # as falhas antigas não contam mais
+            self.assertIsNone(breaker_blocked_reason(self.db, self.auto.id))
+            row = self.db.query(AutoProtection).one()
+            self.assertEqual("half", row.state)
+
+    def test_liberar_quarentena_so_volta_com_falhas_novas(self):
+        with mock.patch.object(settings, "runner_quarantine_failures", 2):
+            a2, v2 = self.fx.automation(runners=[self.r])
+            self._fail()
+            self._fail(a2, v2)
+            svc = AutoProtectionService(self.db)
+            self.assertEqual(1, svc.evaluate_quarantines())
+            self.db.commit()
+            svc.release("quarantine", self.r.id)
+            self.db.refresh(self.r.config)
+            self.assertFalse(self.r.config.maintenance_mode)
+            self.assertEqual(0, svc.evaluate_quarantines(datetime.now(UTC) + timedelta(seconds=30)))
+            self.db.refresh(self.r.config)
+            self.assertFalse(self.r.config.maintenance_mode)  # as falhas velhas não recolocam em manutenção
+            later = datetime.now(UTC) + timedelta(minutes=1)
+            for auto, ver in ((self.auto, self.ver), (a2, v2)):
+                t = self.fx.task(auto, ver, TaskStatus.ERROR, runner=self.r, finished_at=later)
+                self.db.add(TaskError(task_id=t.id, error_type="X", message="m", error_category=ErrorCategory.TECHNICAL))
+            self.db.flush()
+            self.assertEqual(1, svc.evaluate_quarantines(later + timedelta(seconds=5)))
+            self.db.refresh(self.r.config)
+            self.assertTrue(self.r.config.maintenance_mode)
+
+    def test_escopo_bloqueia_parametros_de_task_e_credenciais(self):
+        for path in ("/api/v1/tasks/5/parameters", "/api/v1/credentials/", "/api/v1/profiles/", "/api/v1/worker/registration/",
+                     "/api/v1/runners/1/token-rotation"):
+            with self.assertRaises(ForbiddenException, msg=path):
+                token_scope_guard(_req("GET", path, "operate"), self.fx.user)
+        self.assertIs(self.fx.user, token_scope_guard(_req("GET", "/api/v1/tasks/5", "operate"), self.fx.user))
+
+    def test_erro_passageiro_na_consulta_do_escopo_nao_promove_o_token(self):
+        _, raw = tokens.create_token(self.fx.db, self.fx.user, "ia", 30, "read")
+        with mock.patch.object(self.fx.db, "scalar", side_effect=RuntimeError("deadlock 1205")):
+            self.assertEqual("read", tokens.scope_for_raw(self.fx.db, raw))

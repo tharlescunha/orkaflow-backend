@@ -84,7 +84,7 @@ def health_check():
     else:
         overall, http_status = "ok", 200
 
-    extra = _extra_status()
+    extra = _extra_status() if db_status == "ok" else {}
     body = {
         "status": overall,
         "timestamp": datetime.now(timezone.utc).isoformat(),

@@ -132,7 +132,8 @@ def grouped_errors(
         g["tasks"] = len(tasks_by[sig])
         g["automations"] = sorted(names.get(a, f"#{a}") for a in autos_by[sig])[:5]
         out.append(g)
-    out.sort(key=lambda g: (-g["count"], str(g["last_at"])), reverse=False)
+    out.sort(key=lambda g: str(g["last_at"]), reverse=True)
+    out.sort(key=lambda g: g["count"], reverse=True)  # estável: empate fica com o mais recente primeiro
     return {"days": days, "truncated": len(rows) >= MAX_ERROR_ROWS, "groups": out[:limit]}
 
 

@@ -54,9 +54,10 @@ def breaker_blocked_reason(db: Session, automation_id: int | None) -> str | None
     if not breaker_enabled() or not automation_id:
         return None
     try:
-        row = db.scalar(
-            select(AutoProtection).where(AutoProtection.kind == "breaker", AutoProtection.target_id == automation_id)
-        )
+        with db.begin_nested():  # savepoint: se a tabela não existir, só a consulta é desfeita, não a transação do chamador
+            row = db.scalar(
+                select(AutoProtection).where(AutoProtection.kind == "breaker", AutoProtection.target_id == automation_id)
+            )
         if row is None or row.state != "open":
             return None
         until = as_aware(row.opened_at) + timedelta(minutes=int(settings.automation_breaker_cooldown_minutes))
@@ -65,7 +66,6 @@ def breaker_blocked_reason(db: Session, automation_id: int | None) -> str | None
             f"Uma nova tentativa é liberada sozinha após {until.astimezone().strftime('%H:%M')} (ou um administrador pode liberar)."
         )
     except Exception:  # noqa: BLE001
-        db.rollback()
         return None
 
 
@@ -151,10 +151,19 @@ class AutoProtectionService:
         n = int(settings.runner_quarantine_failures)
         window = timedelta(minutes=int(settings.runner_quarantine_minutes))
         rows = {r.target_id: r for r in self.db.scalars(select(AutoProtection).where(AutoProtection.kind == "quarantine")).all()}
+        quarantined_again = 0
         for runner_id, row in list(rows.items()):
             runner = self.db.get(Runner, runner_id)
-            if runner is None or not runner_in_maintenance(runner):
-                self.db.delete(row)  # alguém tirou do modo manutenção: quarentena encerrada
+            if runner is None:
+                self.db.delete(row)
+            elif row.state == "released":
+                if now > as_aware(row.opened_at) + window:
+                    self.db.delete(row)
+                elif self._requarantine(runner, row, n, window, now):
+                    quarantined_again += 1
+            elif not runner_in_maintenance(runner):
+                # alguém tirou do modo manutenção: quarentena encerrada, mas só reabre com N falhas NOVAS depois de agora
+                row.state, row.opened_at = "released", now
         candidates = self.db.scalars(
             select(Task.runner_id)
             .where(Task.status.in_(FAILURES), Task.is_test == False, Task.runner_id.is_not(None), Task.created_at >= now - window)  # noqa: E712
@@ -191,12 +200,30 @@ class AutoProtectionService:
                 {"runner": label},
             )
             quarantined += 1
-        return quarantined
+        return quarantined + quarantined_again
+
+    def _requarantine(self, runner: Runner, row: AutoProtection, n: int, window: timedelta, now: datetime) -> bool:
+        """Depois de uma liberação manual: só volta à quarentena com N falhas técnicas NOVAS (depois da liberação)."""
+        released_at = as_aware(row.opened_at)
+        tasks = [t for t in _last_finals(self.db, runner_id=runner.id, limit=n) if (_finished(t) or now) > released_at]
+        if len(tasks) < n or any(t.status not in FAILURES for t in tasks) or len({t.automation_id for t in tasks}) < 2:
+            return False
+        if not all(_is_technical_failure(self.db, t) for t in tasks):
+            return False
+        config = runner.config or RunnerConfig(runner_id=runner.id)
+        config.maintenance_mode = True
+        if runner.config is None:
+            self.db.add(config)
+        row.state, row.opened_at = "open", now
+        row.reason = f"{n} novas falhas técnicas depois da liberação"
+        return True
 
     # ---------------------------------------------------------------- painel
     def list(self) -> list[dict]:
         out = []
         for row in self.db.scalars(select(AutoProtection).order_by(AutoProtection.opened_at.desc())).all():
+            if row.state == "released":
+                continue
             if row.kind == "breaker":
                 target = self.db.get(Automation, row.target_id)
                 name = (target.label or target.name) if target else f"#{row.target_id}"
@@ -213,10 +240,14 @@ class AutoProtectionService:
         row = self.db.scalar(select(AutoProtection).where(AutoProtection.kind == kind, AutoProtection.target_id == target_id))
         if row is None:
             return {"ok": True, "released": False}
+        now = _now()
         if kind == "quarantine":
             runner = self.db.get(Runner, target_id)
             if runner is not None and runner.config is not None:
                 runner.config.maintenance_mode = False
-        self.db.delete(row)
+            row.state, row.opened_at = "released", now  # só reabre com falhas NOVAS (depois deste momento)
+        else:
+            row.state, row.opened_at = "half", now  # deixa passar tentativas; só conta o que terminar depois daqui
+            row.reason = "liberado manualmente"
         self.db.commit()
         return {"ok": True, "released": True}

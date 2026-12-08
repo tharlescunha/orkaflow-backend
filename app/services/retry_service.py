@@ -129,7 +129,8 @@ def _schedule(db: Session, task: Task) -> Task | None:
         if reason:
             return _skip(db, task, reason)
         delay = _backoff_seconds(delay, attempt)
-        next_runner_id = _other_free_runner(db, task, automation)
+        # Só fixa a máquina quando a nova task sai agora; com atraso, a máquina escolhida pode ficar indisponível até lá.
+        next_runner_id = _other_free_runner(db, task, automation) if delay <= 0 else None
     now = datetime.now(UTC)
     start_at = now + timedelta(seconds=delay)
 

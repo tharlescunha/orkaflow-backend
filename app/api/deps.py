@@ -141,7 +141,10 @@ def module_permission_guard(request: Request, current_user: User = Depends(get_c
 
 
 # SG1: áreas que um token "operate" nunca alcança (administração de acesso e configuração).
-SCOPED_BLOCKED_PREFIXES = ("/users", "/profiles", "/permissions", "/api-tokens", "/settings", "/maintenance")
+SCOPED_BLOCKED_PREFIXES = (
+    "/users", "/profiles", "/permissions", "/api-tokens", "/settings", "/maintenance",
+    "/credentials", "/env-variables", "/worker",
+)
 
 
 def token_scope_guard(request: Request, current_user: User = Depends(get_current_user)) -> User:
@@ -154,8 +157,8 @@ def token_scope_guard(request: Request, current_user: User = Depends(get_current
     path = request.url.path
     prefix = settings.api_prefix.rstrip("/")
     after_prefix = path[len(prefix):] if prefix and path.startswith(prefix) else path
-    if "/reveal" in path:
-        raise ForbiddenException("Este token não pode revelar segredos.")
+    if "/reveal" in path or "token-rotation" in path or ("/tasks/" in path and path.rstrip("/").endswith("/parameters")):
+        raise ForbiddenException("Este token não pode revelar segredos nem trocar tokens.")
     if scope == "read" and method not in ("GET", "HEAD", "OPTIONS"):
         raise ForbiddenException("Este token é somente leitura.")
     if scope == "operate" and after_prefix.startswith(SCOPED_BLOCKED_PREFIXES):

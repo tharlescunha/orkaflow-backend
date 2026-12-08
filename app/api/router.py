@@ -106,7 +106,7 @@ protected_router.include_router(ops_router)
 protected_router.include_router(user_api_tokens_router)
 
 worker_router = APIRouter()
-worker_router.include_router(worker_registration_router)
+worker_router.include_router(worker_registration_router, dependencies=[Depends(token_scope_guard)])
 worker_router.include_router(worker_auth_router)
 worker_router.include_router(worker_heartbeat_router)
 worker_router.include_router(worker_tasks_router)
@@ -129,4 +129,4 @@ api_router.include_router(protected_router)
 # Rotas das máquinas (worker): desligáveis na cópia "só painel" (ENABLE_WORKER_API=false).
 if settings.enable_worker_api:
     api_router.include_router(worker_router)
-api_router.include_router(profiles_router)
+api_router.include_router(profiles_router, dependencies=[Depends(token_scope_guard)])

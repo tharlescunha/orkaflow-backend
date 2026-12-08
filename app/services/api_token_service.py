@@ -34,13 +34,18 @@ def _hash(raw: str) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+def _missing_table(exc: Exception) -> bool:
+    text = str(getattr(exc, "orig", exc)).lower()
+    return "no such table" in text or "invalid object name" in text or "doesn't exist" in text
+
+
 def scope_of_token(db: Session, token_id: int) -> str:
-    """Escopo gravado do token ("full" se não há linha ou a tabela ainda não existe). Nunca levanta."""
+    """Escopo gravado do token. "full" se não há linha ou a migração ainda não rodou; erro transitório vira "read"."""
     try:
         return db.scalar(select(ApiTokenScope.scope).where(ApiTokenScope.token_id == token_id)) or "full"
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
         db.rollback()
-        return "full"
+        return "full" if _missing_table(exc) else "read"
 
 
 def scope_for_raw(db: Session, raw: str) -> str:
@@ -54,9 +59,10 @@ def scope_for_raw(db: Session, raw: str) -> str:
             )
             or "full"
         )
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
         db.rollback()
-        return "full"
+        # Só a tabela ausente (migração pendente) libera como antes; falha passageira nunca promove o token.
+        return "full" if _missing_table(exc) else "read"
 
 
 def to_read(token: ApiToken, scope: str = "full") -> dict:
