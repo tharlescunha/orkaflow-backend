@@ -68,7 +68,9 @@ def get_current_user(
     request.state.audit_login = user.login
     if api_token_service.is_api_token(credentials.credentials):
         request.state.token_scope = api_token_service.scope_for_raw(db, credentials.credentials)
-        request.state.audit_source = "token"
+        # chamar_api do MCP entra pela mesma API, por dentro (cliente "mcp"): a origem verdadeira é o MCP.
+        client = getattr(request, "client", None)
+        request.state.audit_source = "mcp" if client is not None and client.host == "mcp" else "token"
         request.state.audit_token_prefix = credentials.credentials[:12]
     return user
 
@@ -166,7 +168,7 @@ def token_scope_guard(request: Request, current_user: User = Depends(get_current
         raise ForbiddenException("Este token não pode revelar segredos nem trocar tokens.")
     if scope == "read" and method not in ("GET", "HEAD", "OPTIONS"):
         raise ForbiddenException("Este token é somente leitura.")
-    if scope == "operate" and after_prefix.startswith(SCOPED_BLOCKED_PREFIXES):
+    if after_prefix.startswith(SCOPED_BLOCKED_PREFIXES):  # vale para "operate" e também para "read"
         raise ForbiddenException("Este token não alcança as áreas de administração.")
     return current_user
 

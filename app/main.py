@@ -1,4 +1,3 @@
-import asyncio
 import re
 import time
 from contextlib import asynccontextmanager
@@ -116,39 +115,48 @@ async def log_requests(request: Request, call_next):
     quiet = bool(_HIGH_FREQUENCY_RE.search(path))
     started = time.perf_counter()
     audit_body = None
+    audit_body_omitted = False
     try:
         from app.services import audit_event_service as _audit
 
         audited = _audit.should_audit(request.method, path)
-        if audited and 'json' in (request.headers.get('content-type') or '') and int(request.headers.get('content-length') or 0) <= _audit.MAX_BODY_BYTES:
-            audit_body = await request.body()
-
-            async def _replay():  # devolve o mesmo corpo para a rota
-                return {'type': 'http.request', 'body': audit_body, 'more_body': False}
-
-            request._receive = _replay
+        if audited and 'json' in (request.headers.get('content-type') or ''):
+            # Só lê o corpo quando o tamanho vem declarado e é pequeno (nunca um corpo sem limite, antes do login).
+            declared = request.headers.get('content-length')
+            if declared and declared.isdigit() and 0 < int(declared) <= _audit.MAX_BODY_BYTES:
+                audit_body = await request.body()  # o Starlette guarda o corpo: a rota ainda o recebe
+            else:
+                audit_body_omitted = declared != '0'
     except Exception:
         audited = False
         audit_body = None
-    try:
-        response = await call_next(request)
-    except Exception:
-        logger.exception(f"HTTP {request.method} {path} -> exceção não tratada")
-        raise
-    elapsed_ms = (time.perf_counter() - started) * 1000
-    if audited:
+
+    def _record_audit(status_code: int) -> None:
         try:
             from app.core.login_throttle import client_ip
 
             event = _audit.build_event(
-                method=request.method, path=path, status_code=response.status_code, duration_ms=int(elapsed_ms),
+                method=request.method, path=path, status_code=status_code,
+                duration_ms=int((time.perf_counter() - started) * 1000),
                 ip=client_ip(request), user_agent=request.headers.get('user-agent'),
                 state=dict(getattr(request.state, '_state', {}) or {}), body=audit_body,
+                body_omitted=audit_body_omitted,
             )
             if event is not None:
-                asyncio.get_running_loop().run_in_executor(None, _audit.write_event, event)  # em segundo plano
+                _audit.submit(event)  # em segundo plano, executor próprio e fila limitada
         except Exception:
             logger.debug('Falha ao montar evento de auditoria', exc_info=True)
+
+    try:
+        response = await call_next(request)
+    except Exception:
+        logger.exception(f"HTTP {request.method} {path} -> exceção não tratada")
+        if audited:
+            _record_audit(500)  # a ação que estourou também fica na trilha
+        raise
+    elapsed_ms = (time.perf_counter() - started) * 1000
+    if audited:
+        _record_audit(response.status_code)
     msg = f"HTTP {request.method} {path} -> {response.status_code} ({elapsed_ms:.0f}ms)"
 
     # Cabeçalhos de segurança que não mudam o comportamento da API (JSON): sem adivinhar o tipo do conteúdo e sem

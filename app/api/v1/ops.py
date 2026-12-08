@@ -16,7 +16,7 @@ from app.models.automation import Automation
 from app.models.task import Task
 from app.models.task_error import TaskError
 from app.models.user import User
-from app.services import background_state_service, runner_health_service
+from app.services import audit_event_service, background_state_service, runner_health_service
 from app.services.audit_log_service import record_safely
 from app.services.auto_protection_service import AutoProtectionService, breaker_enabled, quarantine_enabled
 
@@ -47,6 +47,7 @@ def ops_status(db: Session = Depends(get_db)):
     return {
         "background": heartbeats,
         "schema": background_state_service.schema_status(db),
+        "audit": audit_event_service.stats(),
         "protections": {
             "breaker_enabled": breaker_enabled(),
             "quarantine_enabled": quarantine_enabled(),

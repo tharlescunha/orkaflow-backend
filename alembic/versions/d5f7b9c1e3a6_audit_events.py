@@ -37,15 +37,16 @@ def upgrade() -> None:
         sa.Column("detail", sa.Text(), nullable=True),
         sa.Column("duration_ms", sa.Integer(), nullable=True),
     )
+    # Índices pensados para os filtros da tela (ainda não publicados, então dá para ajustar aqui).
     op.create_index("ix_audit_events_created_at", "audit_events", ["created_at"])
-    op.create_index("ix_audit_events_user_id", "audit_events", ["user_id"])
-    op.create_index("ix_audit_events_user_login", "audit_events", ["user_login"])
-    op.create_index("ix_audit_events_source", "audit_events", ["source"])
-    op.create_index("ix_audit_events_entity", "audit_events", ["entity"])
-    op.create_index("ix_audit_events_entity_id", "audit_events", ["entity_id"])
+    op.create_index("ix_audit_events_user_id_id", "audit_events", ["user_id", "id"])
+    op.create_index("ix_audit_events_user_login", "audit_events", ["user_login"])  # filtro por prefixo do login
+    op.create_index("ix_audit_events_entity_id_id", "audit_events", ["entity", "entity_id", "id"])
 
 
 def downgrade() -> None:
-    for name in ("entity_id", "entity", "source", "user_login", "user_id", "created_at"):
+    # ATENÇÃO: apagar a tabela apaga a trilha de auditoria. Para desfazer o efeito sem perder dados, use
+    # AUDIT_EVENTS_ENABLED=false em vez de voltar esta migração.
+    for name in ("entity_id_id", "user_login", "user_id_id", "created_at"):
         op.drop_index(f"ix_audit_events_{name}", table_name="audit_events")
     op.drop_table("audit_events")

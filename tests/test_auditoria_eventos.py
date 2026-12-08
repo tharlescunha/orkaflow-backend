@@ -41,7 +41,7 @@ class BuildEventTests(unittest.TestCase):
 
     def test_consulta_sigilosa_e_gravada_e_leitura_comum_nao(self):
         self.assertTrue(svc.should_audit("GET", "/api/v1/credentials/5/items/3/reveal"))
-        self.assertTrue(svc.should_audit("GET", "/api/v1/runners/2/token-rotation"))
+        self.assertFalse(svc.should_audit("GET", "/api/v1/runners/2/token-rotation"))  # só consulta o estado, sem segredo
         self.assertTrue(svc.should_audit("GET", "/api/v1/tasks/9/parameters"))
         self.assertTrue(svc.should_audit("GET", "/api/v1/audit/events/export"))
         self.assertFalse(svc.should_audit("GET", "/api/v1/credentials/5"))
@@ -146,12 +146,18 @@ class StoreTests(unittest.TestCase):
 class MiddlewareTests(unittest.TestCase):
     """O middleware real: a rota ainda recebe o corpo e o evento sai com o usuário que a dependência identificou."""
 
-    def _call(self, app, method, path, body=b"", headers=None):
+    def _call(self, app, method, path, body=b"", headers=None, content_length=True):
         sent = []
-        hdrs = [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())] + (headers or [])
+        hdrs = [(b"content-type", b"application/json")] + ([(b"content-length", str(len(body)).encode())] if content_length else []) + (headers or [])
+
+        state = {"sent": False}
 
         async def receive():
-            return {"type": "http.request", "body": body, "more_body": False}
+            if not state["sent"]:
+                state["sent"] = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            await asyncio.sleep(0.05)
+            return {"type": "http.disconnect"}
 
         async def send(msg):
             sent.append(msg)
@@ -190,7 +196,7 @@ class MiddlewareTests(unittest.TestCase):
 
     def test_rota_recebe_o_corpo_e_o_evento_e_gravado(self):
         captured = []
-        with mock.patch.object(svc, "write_event", side_effect=captured.append):
+        with mock.patch.object(svc, "submit", side_effect=captured.append):
             status, payload = self._call(self._app(), "POST", "/api/v1/things/5/go", b'{"a": 1, "password": "x"}')
         self.assertEqual(200, status)
         self.assertEqual({"echo": {"a": 1, "password": "x"}}, json.loads(payload))
@@ -201,7 +207,7 @@ class MiddlewareTests(unittest.TestCase):
 
     def test_leitura_nao_gera_evento(self):
         captured = []
-        with mock.patch.object(svc, "write_event", side_effect=captured.append):
+        with mock.patch.object(svc, "submit", side_effect=captured.append):
             status, _ = self._call(self._app(), "GET", "/api/v1/things")
         self.assertEqual(200, status)
         self.assertEqual([], captured)
@@ -211,6 +217,138 @@ class MiddlewareTests(unittest.TestCase):
             status, payload = self._call(self._app(), "POST", "/api/v1/things/5/go", b'{"a": 1}')
         self.assertEqual(200, status)
         self.assertEqual({"echo": {"a": 1}}, json.loads(payload))
+
+
+class MiddlewareExtraTests(MiddlewareTests):
+    def test_streaming_e_desconexao_nao_quebram(self):
+        from starlette.responses import StreamingResponse
+
+        app = self._app()
+
+        @app.post("/api/v1/things/stream")
+        async def stream(request: Request):
+            await request.body()
+
+            async def gen():
+                yield b"a"
+                yield b"b"
+
+            return StreamingResponse(gen())
+
+        with mock.patch.object(svc, "submit"):
+            status, payload = self._call(app, "POST", "/api/v1/things/stream", b'{"a": 1}')
+        self.assertEqual((200, b"ab"), (status, payload))
+
+    def test_sem_content_length_nao_le_corpo_mas_rota_recebe(self):
+        captured = []
+        with mock.patch.object(svc, "submit", side_effect=captured.append):
+            status, payload = self._call(self._app(), "POST", "/api/v1/things/5/go", b'{"a": 1}', content_length=False)
+        self.assertEqual(200, status)
+        self.assertEqual({"echo": {"a": 1}}, json.loads(payload))
+        self.assertIn("corpo não gravado", captured[0]["detail"])
+
+    def test_corpo_grande_nao_e_lido_pelo_middleware(self):
+        big = json.dumps({"pad": "a" * 70000}).encode()
+        captured = []
+        with mock.patch.object(svc, "submit", side_effect=captured.append):
+            status, _ = self._call(self._app(), "POST", "/api/v1/things/5/go", big)
+        self.assertEqual(200, status)
+        self.assertIn("corpo não gravado", captured[0]["detail"])
+
+    def test_erro_500_tambem_e_registrado(self):
+        app = self._app()
+
+        @app.delete("/api/v1/things/{tid}")
+        async def boom(tid: int, request: Request):
+            request.state.audit_user_id = 7
+            request.state.audit_login = "carla"
+            raise RuntimeError("estourou")
+
+        captured = []
+        with mock.patch.object(svc, "submit", side_effect=captured.append):
+            try:
+                self._call(app, "DELETE", "/api/v1/things/5")
+            except Exception:  # noqa: BLE001
+                pass
+        self.assertEqual(1, len(captured))
+        self.assertEqual(500, captured[0]["status_code"])
+
+
+class HardeningTests(unittest.TestCase):
+    def setUp(self):
+        svc._login_seen.clear()
+        svc._disabled_until = 0.0
+
+    def test_cadastro_de_maquina_nao_e_ignorado(self):
+        self.assertTrue(svc.should_audit("POST", "/api/v1/worker/registration/"))
+        self.assertFalse(svc.should_audit("POST", "/api/v1/worker/heartbeat"))
+
+    def test_login_recusado_repetido_vira_uma_linha_e_429_nenhuma(self):
+        kw = dict(path="/api/v1/auth/login", state={"audit_login": "joao"})
+        self.assertIsNotNone(_event(status_code=401, **kw))
+        self.assertIsNone(_event(status_code=401, **kw))  # mesmo IP+login em seguida
+        self.assertIsNone(_event(status_code=429, **kw))
+        self.assertIsNotNone(_event(status_code=200, **kw))  # sucesso sempre
+
+    def test_login_com_caminho_parecido_nao_conta(self):
+        self.assertIsNone(_event(path="/api/v1/auth/login-foo", state={"audit_login": "x"}, status_code=404))
+
+    def test_csv_nao_vira_formula(self):
+        engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+        Base.metadata.create_all(engine)
+        Session = sessionmaker(bind=engine)
+        db = Session()
+        db.add(AuditEvent(user_login="=cmd|' /C calc'!A0", source="login", method="POST", path="/auth/login"))
+        db.commit()
+        out = svc.export_csv(db)
+        self.assertIn(";'=cmd", out)
+        self.assertNotIn(";=cmd", out)
+
+    def test_segredo_em_texto_livre_e_chaves_novas_mascarados(self):
+        out = svc.summarize_body(json.dumps({"description": "password=hunter2 api_key=abc", "dsn": "x", "jwt": "y", "note": "Bearer abc.def"}).encode())
+        for leak in ("hunter2", "abc", '"x"', '"y"'):
+            self.assertNotIn(leak, out)
+
+    def test_login_sanitizado(self):
+        ev = _event(path="/api/v1/auth/login", status_code=200, state={"audit_login": "a" + chr(0) + "b" + chr(10) + "z" * 200})
+        self.assertLessEqual(len(ev["user_login"]), 100)
+        self.assertNotIn(chr(0), ev["user_login"])
+        self.assertNotIn(chr(10), ev["user_login"])
+
+    def test_fila_cheia_descarta_e_conta_sem_levantar(self):
+        before = svc.stats()["dropped"]
+        with mock.patch.object(svc, "_pending", svc.MAX_QUEUE):
+            svc.submit(_event())
+        self.assertEqual(before + 1, svc.stats()["dropped"])
+
+    def test_cinco_falhas_seguidas_pausam(self):
+        svc._consecutive_failures = 0
+        with mock.patch("app.core.database.SessionLocal", side_effect=RuntimeError("banco fora")):
+            for _ in range(5):
+                svc.write_event(_event())
+        self.assertGreater(svc.stats()["paused_seconds"], 0)
+        svc._disabled_until = 0.0
+
+    def test_filtro_escapa_curinga(self):
+        engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+        Base.metadata.create_all(engine)
+        db = sessionmaker(bind=engine)()
+        db.add(AuditEvent(user_login="ana", source="painel", method="POST", path="/x", detail="100% certo"))
+        db.add(AuditEvent(user_login="bia", source="painel", method="POST", path="/y", detail="outro"))
+        db.commit()
+        self.assertEqual(1, svc.list_events(db, text="100%")[1])
+        self.assertEqual(0, svc.list_events(db, user="%")[1])
+        self.assertEqual(1, svc.list_events(db, user="an")[1])
+
+    def test_token_read_tambem_nao_alcanca_a_auditoria(self):
+        from types import SimpleNamespace
+
+        from app.core.exceptions import ForbiddenException
+
+        for scope in ("read", "operate"):
+            req = SimpleNamespace(state=SimpleNamespace(token_scope=scope), method="GET", url=SimpleNamespace(path="/api/v1/audit/events"))
+            with self.assertRaises(ForbiddenException):
+                deps.token_scope_guard(req, current_user=object())
 
 
 class ProtecaoTests(unittest.TestCase):
