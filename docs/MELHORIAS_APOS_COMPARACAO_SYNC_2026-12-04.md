@@ -439,7 +439,7 @@ Tudo abaixo vem **desligado ou sem efeito** até alguém ligar; nenhuma rota exi
 | 9 | UX2 erros agrupados | `GET /ops/errors/grouped` e cartão "Erros agrupados por causa" na tela Erros | Automático |
 | 10 | SG2 + ES5 | Worker apaga `task_*` antigos de `tmp` na partida (guardam parâmetros/credenciais); `SET LOCK_TIMEOUT` opcional e repetição em deadlock 1205 no batimento | `DB_LOCK_TIMEOUT_MS` (0 = desligado) |
 
-**Migrações para o deploy, em ordem:** `e4a6b8c0d2f3`, `f5b7c9d1e3a4`, `a6c8e0f2b4d6`, `b7d9f1a3c5e7`, `c8e0f2a4b6d8`, `d9f1a3c5e7b9`, `e0a2c4e6f8b1`, `f1b3d5a7c9e2` (batimento/concessão), `a2c4e6f8b0d3` (proteções), `b3d5f7a9c1e4` (escopo de token), `c4e6a8b0d2f5` (saúde da máquina), `d5f7b9c1e3a6` (auditoria). O código novo funciona (sem as funções novas) mesmo antes das migrações: toda leitura das tabelas novas falha aberta.
+**Migrações para o deploy, em ordem:** `e4a6b8c0d2f3`, `f5b7c9d1e3a4`, `a6c8e0f2b4d6`, `b7d9f1a3c5e7`, `c8e0f2a4b6d8`, `d9f1a3c5e7b9`, `e0a2c4e6f8b1`, `f1b3d5a7c9e2` (batimento/concessão), `a2c4e6f8b0d3` (proteções), `b3d5f7a9c1e4` (escopo de token), `c4e6a8b0d2f5` (saúde da máquina), `d5f7b9c1e3a6` (auditoria), `e6a8c0d2f4b7` (`exit_code` em BIGINT; na produção já é, não altera nada). O código novo funciona (sem as funções novas) mesmo antes das migrações: toda leitura das tabelas novas falha aberta.
 
 **Rotas novas** (todas com guia em `/integration`): `GET /ops/status`, `GET /ops/protections`, `POST /ops/protections/{kind}/{id}/release`, `GET /ops/errors/grouped`, `GET /ops/runner-health`.
 Testes: `tests/test_rodada_quatorze_backend.py` (26) e `tests/test_rodada_quatorze_worker.py` (11).

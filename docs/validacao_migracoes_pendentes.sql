@@ -359,6 +359,16 @@ UPDATE alembic_version SET version_num='d5f7b9c1e3a6' WHERE alembic_version.vers
 
 GO
 
+-- Running upgrade d5f7b9c1e3a6 -> e6a8c0d2f4b7
+
+ALTER TABLE task_telemetries ALTER COLUMN exit_code BIGINT NULL;
+
+GO
+
+UPDATE alembic_version SET version_num='e6a8c0d2f4b7' WHERE alembic_version.version_num = 'd5f7b9c1e3a6';
+
+GO
+
 COMMIT;
 
 GO

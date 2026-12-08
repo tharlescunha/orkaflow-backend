@@ -9,13 +9,13 @@ Nada aqui mexe em produção. A parte 2 só roda num banco de **teste**, e o scr
 .venv\Scripts\python.exe scripts\validar_sql_server.py --saida-sql docs\validacao_migracoes_pendentes.sql
 ```
 
-Confere: uma única cabeça de migração; gera o T-SQL de **todas as migrações ainda não publicadas** (de `d3f5a7b9c1e2` até `d5f7b9c1e3a6`); compila as consultas da auditoria para o dialeto do SQL Server; varre o código atrás de `.is_(False)` e similares.
+Confere: uma única cabeça de migração; gera o T-SQL de **todas as migrações ainda não publicadas** (de `d3f5a7b9c1e2` até `e6a8c0d2f4b7`); compila as consultas da auditoria para o dialeto do SQL Server; varre o código atrás de `.is_(False)` e similares.
 
 Última execução (08/12/2026): **sem erros**. Dois avisos esperados:
 - índice filtrado na migração `d9f1a3c5e7b9` (fila de entrada): quem escreve em `queue_items` precisa estar com `QUOTED_IDENTIFIER ON` (o pyodbc do Regente já usa; `sqlcmd` e ferramentas antigas podem falhar com o erro 1934);
 - a mesma migração faz um `DELETE` em `queue_items` (apaga só pendente duplicado) e cria o índice sem `ONLINE`: **rodar fora do horário de pico**.
 
-O arquivo `docs/validacao_migracoes_pendentes.sql` é o T-SQL exato: pode entregar ao DBA para ler. Todas as migrações novas só **criam tabelas e índices**; nenhuma altera coluna de tabela existente.
+O arquivo `docs/validacao_migracoes_pendentes.sql` é o T-SQL exato: pode entregar ao DBA para ler. Todas as migrações novas só **criam tabelas e índices**, exceto `e6a8c0d2f4b7` (`exit_code` para BIGINT, que na produção já é bigint e não faz nada).
 
 ## Parte 2 — SQL Server de teste (Docker na própria máquina, sem DBA)
 
