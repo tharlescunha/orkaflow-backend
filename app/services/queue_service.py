@@ -25,8 +25,14 @@ PENDING_MAX_PER_AUTOMATION = 20000
 PAYLOAD_MAX_BYTES = 20_000
 CLAIM_MAX_PER_TASK = 200
 RESULT_STATUSES = ("success", "business_error", "system_error")
+BULK_MAX_PER_CALL = 5000  # ações em lote (recolocar erros) por chamada
 SWEEP_GRACE_SECONDS = 300  # varredura só devolve itens de task encerrada há mais que isso
 FINAL_TASK_STATUSES = ("finished", "error", "timeout", "forced_stop", "canceled")
+
+
+def _like(value: str) -> str:
+    esc = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_").replace("[", "\\[")
+    return f"%{esc}%"
 
 
 class QueueService:
@@ -97,7 +103,9 @@ class QueueService:
         self.db.commit()
         return {"automation_id": automation_id, "added": added, "duplicated": duplicated}
 
-    def list_items(self, automation_id: int, *, status: str | None = None, limit: int = 200) -> dict:
+    def list_items(
+        self, automation_id: int, *, status: str | None = None, limit: int = 200, ref: str | None = None, offset: int = 0
+    ) -> dict:
         self._automation(automation_id)
         counts = dict(
             self.db.execute(
@@ -106,17 +114,110 @@ class QueueService:
                 .group_by(QueueItem.status)
             ).all()
         )
-        query = select(QueueItem).where(QueueItem.automation_id == automation_id)
+        conditions = [QueueItem.automation_id == automation_id]
         if status:
             if status.strip().lower() not in QUEUE_STATUSES:
                 raise ValidationException("Status inválido.")
-            query = query.where(QueueItem.status == status.strip().lower())
-        rows = self.db.execute(query.order_by(QueueItem.id.asc()).limit(max(1, min(limit, 1000)))).scalars().all()
+            conditions.append(QueueItem.status == status.strip().lower())
+        term = (ref or "").strip()
+        if term:
+            # LIKE escapado (%, _ e [ são curingas no SQL Server); lower() dos dois lados para não diferenciar maiúscula.
+            conditions.append(func.lower(QueueItem.ref).like(_like(term.lower()), escape="\\"))
+        # Total com os filtros aplicados: a tela usa para paginar.
+        total = int(self.db.execute(select(func.count(QueueItem.id)).where(*conditions)).scalar_one() or 0)
+        rows = (
+            self.db.execute(
+                select(QueueItem)
+                .where(*conditions)
+                .order_by(QueueItem.id.asc())
+                .offset(max(0, int(offset or 0)))
+                .limit(max(1, min(limit, 1000)))
+            )
+            .scalars()
+            .all()
+        )
         return {
             "automation_id": automation_id,
             "counts": {s: int(counts.get(s, 0)) for s in QUEUE_STATUSES},
+            "total": total,
             "items": [self._serialize(r) for r in rows],
         }
+
+    def retry_errors(self, automation_id: int) -> dict:
+        """Recoloca na fila os itens com erro (business_error/system_error) da automação, em uma transação só.
+
+        Respeita o índice único de ref aberto: ref que já está pendente/em andamento, ou que repete dentro do lote
+        (mais de um erro com a mesma ref), não é recolocado de novo e conta em `skipped`. Vale o erro mais recente.
+        """
+        self._automation(automation_id)
+        try:
+            open_refs = {
+                r.casefold()
+                for r in self.db.execute(
+                    select(QueueItem.ref).where(
+                        QueueItem.automation_id == automation_id, QueueItem.status.in_(("pending", "processing"))
+                    )
+                ).scalars()
+            }
+            pending_now = int(
+                self.db.execute(
+                    select(func.count(QueueItem.id)).where(
+                        QueueItem.automation_id == automation_id, QueueItem.status == "pending"
+                    )
+                ).scalar_one()
+                or 0
+            )
+            rows = self.db.execute(
+                select(QueueItem.id, QueueItem.ref)
+                .where(QueueItem.automation_id == automation_id, QueueItem.status.in_(("business_error", "system_error")))
+                .order_by(QueueItem.id.desc())
+                .limit(BULK_MAX_PER_CALL + 1)
+            ).all()
+            truncated = len(rows) > BULK_MAX_PER_CALL
+            ids: list[int] = []
+            skipped = 0
+            for item_id, ref in rows[:BULK_MAX_PER_CALL]:
+                key = (ref or "").casefold()
+                if key in open_refs or pending_now + len(ids) >= PENDING_MAX_PER_AUTOMATION:
+                    skipped += 1
+                    continue
+                open_refs.add(key)
+                ids.append(item_id)
+            for start in range(0, len(ids), 500):  # lotes pequenos: o SQL Server limita ~2100 parâmetros por comando
+                chunk = ids[start : start + 500]
+                self.db.execute(
+                    update(QueueItem)
+                    .where(
+                        QueueItem.id.in_(chunk),
+                        QueueItem.automation_id == automation_id,
+                        QueueItem.status.in_(("business_error", "system_error")),
+                    )
+                    .values(status="pending", task_id=None, attempts=0, message=None)
+                )
+            self.db.commit()
+            return {"automation_id": automation_id, "affected": len(ids), "skipped": skipped, "truncated": truncated}
+        except IntegrityError:
+            self.db.rollback()  # outro envio ao mesmo tempo ocupou uma ref: nada foi alterado
+            raise ConflictException("Outro envio para esta fila aconteceu ao mesmo tempo. Tente de novo.")
+        except Exception:
+            self.db.rollback()
+            raise
+
+    def cancel_pending(self, automation_id: int) -> dict:
+        """Retira da fila todos os itens pendentes da automação (viram `canceled`; não apaga). Um UPDATE só, atômico:
+        item que uma task reservou no meio (processing) não é tocado."""
+        self._automation(automation_id)
+        try:
+            result = self.db.execute(
+                update(QueueItem)
+                .where(QueueItem.automation_id == automation_id, QueueItem.status == "pending")
+                .values(status="canceled")
+            )
+            self.db.commit()
+            return {"automation_id": automation_id, "affected": int(result.rowcount or 0), "skipped": 0, "truncated": False}
+        except Exception:
+            self.db.rollback()
+            raise
 
     def cancel(self, automation_id: int, item_id: int) -> dict:
         item = self._get(automation_id, item_id)

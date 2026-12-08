@@ -53,12 +53,25 @@ def record(db: Session, runner_id: int, payload) -> None:
         logger.debug("Não foi possível gravar a saúde da máquina %s.", runner_id, exc_info=True)
 
 
+def _rotation_pending_ids(db: Session) -> set[int]:
+    """Máquinas com troca de token pedida e ainda não feita. Falha aberta: sem a tabela, devolve vazio."""
+    try:
+        from app.models.runner_token_state import RunnerTokenState
+
+        rows = db.scalars(select(RunnerTokenState.runner_id).where(RunnerTokenState.requested_at.is_not(None))).all()
+        return set(rows)
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        return set()
+
+
 def read_all(db: Session) -> list[dict]:
     try:
         rows = db.scalars(select(RunnerHealthInfo)).all()
     except Exception:  # noqa: BLE001
         db.rollback()
         return []
+    pending = _rotation_pending_ids(db)
     out = []
     for row in rows:
         free, total = row.disk_free_gb, row.disk_total_gb
@@ -73,6 +86,7 @@ def read_all(db: Session) -> list[dict]:
                 "optional_flags": [f for f in (row.optional_flags or "").split(",") if f],
                 "worker_started_at": row.worker_started_at,
                 "reported_at": row.reported_at,
+                "token_rotation_pending": row.runner_id in pending,
             }
         )
     return out

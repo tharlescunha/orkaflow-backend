@@ -63,6 +63,8 @@ class TaskRepository:
         runner_ids: list[int] | None = None,
         created_by: int | None = None,
         is_test: bool | None = None,
+        created_from: datetime | None = None,
+        created_to: datetime | None = None,
     ) -> tuple[Sequence[Task], int]:
 
         # compatibilidade com código antigo
@@ -91,6 +93,15 @@ class TaskRepository:
         if is_test is not None:
             stmt = stmt.where(Task.is_test == is_test)
             count_stmt = count_stmt.where(Task.is_test == is_test)
+
+        # Período pela data de criação (coluna indexada): inclui as tasks que ainda não começaram.
+        if created_from is not None:
+            stmt = stmt.where(Task.created_at >= created_from)
+            count_stmt = count_stmt.where(Task.created_at >= created_from)
+
+        if created_to is not None:
+            stmt = stmt.where(Task.created_at <= created_to)
+            count_stmt = count_stmt.where(Task.created_at <= created_to)
 
         stmt = stmt.order_by(Task.id.desc()).offset(skip).limit(limit)
 

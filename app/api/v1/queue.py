@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.schemas.queue import QueueEnqueueRequest, QueueEnqueueResponse, QueueItemRead, QueueListResponse
+from app.schemas.queue import QueueEnqueueRequest, QueueBulkResponse, QueueEnqueueResponse, QueueItemRead, QueueListResponse
 from app.services.queue_service import QueueService
 
 router = APIRouter(prefix="/automations/{automation_id}/queue", tags=["Queue"])
@@ -19,9 +19,23 @@ def list_queue(
     automation_id: int,
     status_filter: str | None = Query(default=None, alias="status"),
     limit: int = Query(default=200, ge=1, le=1000),
+    ref: str | None = Query(default=None, max_length=200, description="Busca por trecho da referência"),
+    offset: int = Query(default=0, ge=0, le=1_000_000),
     db: Session = Depends(get_db),
 ):
-    return QueueService(db).list_items(automation_id, status=status_filter, limit=limit)
+    return QueueService(db).list_items(automation_id, status=status_filter, limit=limit, ref=ref, offset=offset)
+
+
+@router.post("/retry-errors", response_model=QueueBulkResponse)
+def retry_all_errors(automation_id: int, db: Session = Depends(get_db)):
+    """Recoloca na fila todos os itens com erro da automação (até 5000 por chamada)."""
+    return QueueService(db).retry_errors(automation_id)
+
+
+@router.post("/cancel-pending", response_model=QueueBulkResponse)
+def cancel_all_pending(automation_id: int, db: Session = Depends(get_db)):
+    """Retira da fila todos os itens pendentes da automação (viram `canceled`)."""
+    return QueueService(db).cancel_pending(automation_id)
 
 
 @router.delete("/{item_id}", response_model=QueueItemRead)

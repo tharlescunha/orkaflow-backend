@@ -1232,7 +1232,8 @@ GUIDE.update({
         "summary": "Lista automações",
         "description": (
             "Automação = um bot + parâmetros padrão + máquinas onde pode rodar. É o que se executa (gera tasks).\n\n"
-            "Query (todas opcionais): `active`, `repository_id`, `bot_id`. Sem paginação.\n\n"
+            "Query (todas opcionais): `active`, `repository_id`, `bot_id`. Sem paginação. Cada item também traz os contadores da fila de entrada "
+            "(`queue_pending`, `queue_errors`) e `paused_by_system` (true quando o disjuntor da automação está aberto; `paused_reason` explica).\n\n"
             "Cada item traz grupos exclusivos (`exclusive_groups`) e gatilhos de sucesso (`success_triggers`).\n\n" + _BEARER
         ),
         "example_response": [_AUTOMATION_EXAMPLE],
@@ -1782,6 +1783,8 @@ GUIDE.update({
             "- `status` ou `statuses` (repetível: `?statuses=error&statuses=timeout`).\n"
             "- `automation_id` ou `automation_ids` (repetível); `runner_id` ou `runner_ids`; `created_by`.\n"
             "- `is_test`: `false` = só execuções reais; `true` = só as de teste/desenvolvimento; omitido = todas.\n"
+            "- `created_from` / `created_to` (opcionais, ISO 8601, ex.: `2026-12-08T00:00:00-03:00`; sem fuso vale UTC): "
+            "só tasks criadas dentro do período, inclusive nas pontas. Omitidos = sem limite de data.\n"
             "Quando a forma plural é enviada, a singular é ignorada.\n\n"
             "Status: `waiting`/`ready` (fila), `scheduled` (aguardando `requested_start_at`), `running`, "
             "`stop_requested` (parada pedida), `finished` (sucesso), `error`/`timeout`/`forced_stop` (falha), "
@@ -1955,11 +1958,12 @@ GUIDE.update({
         "summary": "Itens da fila de entrada e contagem por situação",
         "description": (
             "Situações: `pending`, `processing` (reservado por uma task), `success`, `business_error`, `system_error`, "
-            "`canceled`. Filtro `status`; `limit` até 1000. 404 se a automação não existe.\n\n" + _BEARER
+            "`canceled`. Filtros opcionais: `status`, `ref` (trecho da referência, sem diferenciar maiúscula) e paginação com `limit` (até 1000) e `offset`. `total` é a quantidade que bate com os filtros; `counts` é sempre da fila inteira. 404 se a automação não existe.\n\n" + _BEARER
         ),
         "example_response": {
             "automation_id": 12,
             "counts": {"pending": 3, "processing": 1, "success": 40, "business_error": 1, "system_error": 0, "canceled": 0},
+            "total": 1,
             "items": [{"id": 5, "ref": "PED-1234", "payload": {"cliente": "0001"}, "status": "pending", "task_id": None, "attempts": 0, "message": None, "created_at": "2026-12-07T13:44:00Z"}],
         },
     },
@@ -1967,6 +1971,19 @@ GUIDE.update({
         "summary": "Retirar da fila um item pendente",
         "description": "Só item `pending`: vira `canceled` (não apaga). Outro status devolve 422.\n\n" + _BEARER,
         "example_response": {"id": 5, "ref": "PED-1234", "payload": None, "status": "canceled", "task_id": None, "attempts": 0, "message": None, "created_at": "2026-12-07T13:44:00Z"},
+    },
+    "POST /api/v1/automations/{automation_id}/queue/retry-errors": {
+        "summary": "Recolocar na fila todos os itens com erro",
+        "description": (
+            "Todos os itens `business_error` e `system_error` da automação voltam para `pending` (tentativas zeradas), em uma transação só, até 5000 por chamada (`truncated: true` pede para repetir). "
+            "Respeita a regra de `ref` aberto único: se já existe item pendente/em andamento com a mesma `ref`, ou há mais de um erro com a mesma `ref`, só um volta e os demais entram em `skipped`. Itens cancelados não entram (use o retry do item).\n\n" + _BEARER
+        ),
+        "example_response": {"automation_id": 12, "affected": 7, "skipped": 1, "truncated": False},
+    },
+    "POST /api/v1/automations/{automation_id}/queue/cancel-pending": {
+        "summary": "Retirar da fila todos os itens pendentes",
+        "description": "Todos os itens `pending` viram `canceled` (não apaga) de uma vez. Itens `processing` (já reservados por uma task) não são tocados.\n\n" + _BEARER,
+        "example_response": {"automation_id": 12, "affected": 30, "skipped": 0, "truncated": False},
     },
     "POST /api/v1/automations/{automation_id}/queue/{item_id}/retry": {
         "summary": "Recolocar na fila um item com erro ou cancelado",
@@ -3743,8 +3760,8 @@ GUIDE.update({
     },
     "GET /api/v1/ops/runner-health": {
         "summary": "Saúde das máquinas (disco, chaves ligadas, início do worker)",
-        "description": "Dados que o worker informa no batimento. Máquina sem worker novo não aparece. " + _BEARER,
-        "example_response": {"items": [{"runner_id": 1, "disk_free_gb": 40.2, "disk_low": False, "optional_flags": []}]},
+        "description": "Dados que o worker informa no batimento. Máquina sem worker novo não aparece. `token_rotation_pending` é true quando a troca do token foi pedida e o worker ainda não fez. " + _BEARER,
+        "example_response": {"items": [{"runner_id": 1, "disk_free_gb": 40.2, "disk_low": False, "optional_flags": [], "token_rotation_pending": False}]},
     },
 })
 

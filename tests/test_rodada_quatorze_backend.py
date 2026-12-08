@@ -293,6 +293,14 @@ class OpsTests(unittest.TestCase):
         rh.record(self.db, self.r.id, SimpleNamespace())  # worker antigo: ignorado
         self.assertEqual(1, len(rh.read_all(self.db)))
 
+    def test_saude_informa_troca_de_token_pendente(self):
+        from app.services.token_rotation_service import TokenRotationService
+
+        rh.record(self.db, self.r.id, SimpleNamespace(disk_free_gb=50.0, disk_total_gb=100.0))
+        self.assertFalse(rh.read_all(self.db)[0]["token_rotation_pending"])
+        TokenRotationService(self.db).request(self.r.id)
+        self.assertTrue(rh.read_all(self.db)[0]["token_rotation_pending"])
+
     def test_saude_sem_tabela_nao_levanta(self):
         self.db.execute(text("DROP TABLE runner_health_infos"))
         rh.record(self.db, self.r.id, SimpleNamespace(disk_free_gb=1.0))

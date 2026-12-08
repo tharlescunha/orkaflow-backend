@@ -35,7 +35,15 @@ class QueueItemRead(OrkaBaseSchema):
 class QueueListResponse(OrkaBaseSchema):
     automation_id: int
     counts: dict[str, int]
+    total: int = Field(default=0, description="Itens que batem com os filtros (status e ref), para paginar")
     items: list[QueueItemRead]
+
+
+class QueueBulkResponse(OrkaBaseSchema):
+    automation_id: int
+    affected: int = Field(description="Itens que mudaram de situação")
+    skipped: int = Field(default=0, description="Itens que ficaram de fora (ex.: ref já pendente)")
+    truncated: bool = Field(default=False, description="Havia mais itens que o limite da chamada; repita a ação")
 
 
 class WorkerQueueClaimRequest(OrkaBaseSchema):

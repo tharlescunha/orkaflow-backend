@@ -123,6 +123,10 @@ class CredentialAlertResponse(BaseModel):
 class AutomationResponse(AutomationBase):
     id: int
     credential_alerts: list[CredentialAlertResponse] = Field(default_factory=list)
+    queue_pending: int = Field(default=0, description="Itens pendentes na fila de entrada")
+    queue_errors: int = Field(default=0, description="Itens da fila de entrada com erro (negócio ou aplicação)")
+    paused_by_system: bool = Field(default=False, description="Disjuntor aberto: o sistema parou de criar tasks")
+    paused_reason: str | None = Field(default=None, description="Motivo do disjuntor aberto")
     bot_name: str | None = None
     repository_name: str | None = None
     exclusive_groups: list[AutomationExclusiveGroupResponse] = Field(default_factory=list)

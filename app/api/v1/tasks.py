@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Query, Response, status
@@ -28,6 +29,14 @@ def get_task_service(db: Session = Depends(get_db)) -> TaskService:
     return TaskService(db)
 
 
+def _as_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
 @router.get("/filter-options", response_model=TaskFilterOptionsResponse)
 def get_task_filter_options(
     service: TaskService = Depends(get_task_service),
@@ -47,6 +56,12 @@ def list_tasks(
     runner_ids: list[int] | None = Query(None),
     created_by: int | None = Query(None),
     is_test: bool | None = Query(None, description="false = só tasks reais; true = só testes; vazio = todas"),
+    created_from: datetime | None = Query(
+        None, description="Só tasks criadas a partir deste instante (ISO 8601; sem fuso = UTC)"
+    ),
+    created_to: datetime | None = Query(
+        None, description="Só tasks criadas até este instante (ISO 8601; sem fuso = UTC)"
+    ),
     service: TaskService = Depends(get_task_service),
 ):
     final_statuses = statuses
@@ -69,6 +84,8 @@ def list_tasks(
         runner_ids=final_runner_ids,
         created_by=created_by,
         is_test=is_test,
+        created_from=_as_utc(created_from),
+        created_to=_as_utc(created_to),
     )
     return TaskListResponse(items=items, total=total)
 

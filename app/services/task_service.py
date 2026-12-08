@@ -328,6 +328,8 @@ class TaskService:
         runner_ids: list[int] | None = None,
         created_by: int | None = None,
         is_test: bool | None = None,
+        created_from: datetime | None = None,
+        created_to: datetime | None = None,
     ):
         items, total = self.repository.list_all(
             skip=skip,
@@ -337,6 +339,8 @@ class TaskService:
             runner_ids=runner_ids,
             created_by=created_by,
             is_test=is_test,
+            created_from=created_from,
+            created_to=created_to,
         )
 
         result = []

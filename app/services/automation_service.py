@@ -1,6 +1,8 @@
 from dataclasses import dataclass, field
 
-from sqlalchemy import select
+import logging
+
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, object_session, selectinload
 
 from app.core.exceptions import ConflictException, NotFoundException, ValidationException
@@ -9,7 +11,9 @@ from app.models.automation_exclusive_group import (
     AutomationExclusiveGroupMember,
 )
 from app.models.automation_success_trigger import AutomationSuccessTrigger
+from app.models.auto_protection import AutoProtection
 from app.models.automation import Automation
+from app.models.queue_item import QueueItem
 from app.models.bot import Bot
 from app.services.credential_health_service import CredentialHealthService
 from app.models.repository import Repository
@@ -22,6 +26,9 @@ from app.repositories.automation_success_trigger_repository import (
 )
 
 
+logger = logging.getLogger(__name__)
+
+
 @dataclass
 class _Related:
     groups_by_automation: dict[int, list] = field(default_factory=dict)
@@ -29,6 +36,9 @@ class _Related:
     triggers_by_automation: dict[int, list] = field(default_factory=dict)
     # Credenciais inválidas por automação (saúde de credenciais, out/2026).
     credential_alerts_by_automation: dict[int, list[dict]] = field(default_factory=dict)
+    # Fila de entrada: {automação: (pendentes, com erro)} e disjuntor aberto: {automação: motivo}.
+    queue_by_automation: dict[int, tuple[int, int]] = field(default_factory=dict)
+    paused_by_automation: dict[int, str | None] = field(default_factory=dict)
 
 
 class AutomationService:
@@ -73,6 +83,8 @@ class AutomationService:
         automations = db.execute(select(Automation).where(Automation.id.in_(automation_ids))).scalars().all()
         related.credential_alerts_by_automation = CredentialHealthService(db).alerts_by_automation(automations)
 
+        AutomationService._load_queue_and_protection(db, automation_ids, related)
+
         membership_rows = db.execute(
             select(AutomationExclusiveGroupMember.automation_id, AutomationExclusiveGroup)
             .join(AutomationExclusiveGroup, AutomationExclusiveGroup.id == AutomationExclusiveGroupMember.group_id)
@@ -106,6 +118,48 @@ class AutomationService:
         for trigger in triggers:
             related.triggers_by_automation.setdefault(trigger.source_automation_id, []).append(trigger)
         return related
+
+    @staticmethod
+    def _load_queue_and_protection(db: Session, automation_ids: list[int], related: "_Related") -> None:
+        """Contadores da fila de entrada (pendentes / com erro) e disjuntor aberto, em 1 consulta agrupada cada.
+        Informação de apoio: se falhar (ex.: tabela ainda não migrada), a lista segue sem esses campos."""
+        try:
+            with db.begin_nested():  # savepoint: falha aqui não derruba a transação da listagem
+                rows = db.execute(
+                    select(QueueItem.automation_id, QueueItem.status, func.count(QueueItem.id))
+                    .where(
+                        QueueItem.automation_id.in_(automation_ids),
+                        QueueItem.status.in_(("pending", "business_error", "system_error")),
+                    )
+                    .group_by(QueueItem.automation_id, QueueItem.status)
+                ).all()
+            for automation_id, status, count in rows:
+                pending, errors = related.queue_by_automation.get(automation_id, (0, 0))
+                if status == "pending":
+                    pending += int(count)
+                else:
+                    errors += int(count)
+                related.queue_by_automation[automation_id] = (pending, errors)
+        except Exception:  # noqa: BLE001
+            logger.warning("Lista de automações: contadores da fila indisponíveis.", exc_info=True)
+        try:
+            # Só vale com o disjuntor ligado (AUTOMATION_BREAKER_FAILURES > 0), igual à regra que recusa tasks.
+            from app.services.auto_protection_service import breaker_enabled
+
+            if not breaker_enabled():
+                return
+            with db.begin_nested():
+                breakers = db.execute(
+                    select(AutoProtection.target_id, AutoProtection.reason).where(
+                        AutoProtection.kind == "breaker",
+                        AutoProtection.state == "open",
+                        AutoProtection.target_id.in_(automation_ids),
+                    )
+                ).all()
+            for automation_id, reason in breakers:
+                related.paused_by_automation[automation_id] = reason
+        except Exception:  # noqa: BLE001
+            logger.warning("Lista de automações: proteções indisponíveis.", exc_info=True)
 
     @staticmethod
     def _serialize(automation, related: "_Related | None" = None):
@@ -146,6 +200,10 @@ class AutomationService:
                 for trigger in success_triggers
             ],
             "credential_alerts": related.credential_alerts_by_automation.get(automation.id, []),
+            "queue_pending": related.queue_by_automation.get(automation.id, (0, 0))[0],
+            "queue_errors": related.queue_by_automation.get(automation.id, (0, 0))[1],
+            "paused_by_system": automation.id in related.paused_by_automation,
+            "paused_reason": related.paused_by_automation.get(automation.id),
             "created_at": automation.created_at,
             "updated_at": automation.updated_at,
         }
