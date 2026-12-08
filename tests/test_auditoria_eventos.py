@@ -39,6 +39,17 @@ class BuildEventTests(unittest.TestCase):
         self.assertFalse(svc.should_audit("POST", "/api/v1/worker/heartbeat"))
         self.assertFalse(svc.should_audit("POST", "/api/v1/health/x"))
 
+    def test_consulta_sigilosa_e_gravada_e_leitura_comum_nao(self):
+        self.assertTrue(svc.should_audit("GET", "/api/v1/credentials/5/items/3/reveal"))
+        self.assertTrue(svc.should_audit("GET", "/api/v1/runners/2/token-rotation"))
+        self.assertTrue(svc.should_audit("GET", "/api/v1/tasks/9/parameters"))
+        self.assertTrue(svc.should_audit("GET", "/api/v1/audit/events/export"))
+        self.assertFalse(svc.should_audit("GET", "/api/v1/credentials/5"))
+        self.assertFalse(svc.should_audit("GET", "/api/v1/tasks/9"))
+        ev = _event(method="GET", path="/api/v1/credentials/5/items/3/reveal")
+        self.assertEqual(("credentials", 5, "GET"), (ev["entity"], ev["entity_id"], ev["method"]))
+        self.assertTrue(ev["action"].endswith("reveal"))
+
     def test_segredos_mascarados_e_texto_cortado(self):
         body = json.dumps({"name": "x", "password": "abc", "nested": {"api_token": "t", "ok": 1}, "big": "a" * 500}).encode()
         out = svc.summarize_body(body)

@@ -42,7 +42,7 @@ class AuditEventPage(OrkaBaseSchema):
 def _filters(
     user: str | None = Query(None, max_length=100),
     source: str | None = Query(None, pattern="^(painel|token|mcp|login)$"),
-    method: str | None = Query(None, pattern="^(POST|PUT|PATCH|DELETE|post|put|patch|delete)$"),
+    method: str | None = Query(None, pattern="^(POST|PUT|PATCH|DELETE|GET|post|put|patch|delete|get)$"),
     entity: str | None = Query(None, max_length=60),
     entity_id: int | None = Query(None),
     status: str | None = Query(None, pattern="^(ok|erro)$"),

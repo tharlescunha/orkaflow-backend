@@ -1,7 +1,8 @@
 """Auditoria automática de alterações (tabela audit_events).
 
 Grava uma linha por requisição que ALTERA dados (POST/PUT/PATCH/DELETE) feita por usuário logado (painel, token de
-integração ou ferramenta MCP), mais as tentativas de login. Leituras (GET) não entram. Rotas das máquinas (/worker) e
+integração ou ferramenta MCP), mais as tentativas de login e as consultas sigilosas (revelar senha, token da máquina,
+parâmetros de task, exportar a própria auditoria). Leituras comuns (GET) não entram. Rotas das máquinas (/worker) e
 /health ficam de fora (volume enorme, e o que importa delas já está nos logs da task).
 
 Nunca atrapalha a operação: a gravação roda em segundo plano, em sessão própria, e qualquer falha só vai para o log.
@@ -51,13 +52,26 @@ def relative_path(path: str) -> str:
     return path[len(prefix):] if prefix and path.startswith(prefix) else path
 
 
+def is_sensitive_read(path: str) -> bool:
+    """Consultas (GET) que entregam segredo ou dado sigiloso: quem olhou também fica registrado."""
+    rel = relative_path(path).rstrip("/")
+    return (
+        rel.endswith("/reveal")
+        or "token-rotation" in rel
+        or (rel.startswith("/tasks/") and rel.endswith("/parameters"))
+        or rel.startswith("/audit/events/export")
+    )
+
+
 def should_audit(method: str, path: str) -> bool:
-    if not enabled() or method.upper() not in WRITE_METHODS:
+    if not enabled():
         return False
     rel = relative_path(path)
     if rel.startswith(SKIP_PREFIXES):
         return False
-    return True
+    if method.upper() in WRITE_METHODS:
+        return True
+    return method.upper() == "GET" and is_sensitive_read(path)
 
 
 def split_path(path: str, method: str) -> tuple[str | None, int | None, str | None]:
