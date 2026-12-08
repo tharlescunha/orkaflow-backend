@@ -173,6 +173,36 @@ def dotenv_target() -> tuple[str | None, str | None]:
     return host, name
 
 
+def prepare_empty_base() -> None:
+    """Banco de teste vazio: as migrações antigas partem de tabelas que já existem, então monta o estado "produção de hoje".
+
+    Cria as tabelas a partir dos modelos, remove as que as migrações pendentes vão criar e marca o banco na última migração
+    já publicada (NEW_RANGE, origem). Assim `alembic upgrade head` roda SÓ as migrações novas, como vai ser na produção.
+    Se o banco já tem `alembic_version`, não faz nada (é uma segunda rodada).
+    """
+    from alembic import command
+    from sqlalchemy import inspect
+
+    from app.core.database import engine
+    import app.models  # noqa: F401  (registra todos os modelos em Base.metadata)
+    from app.models.base import Base
+
+    if inspect(engine).has_table("alembic_version"):
+        ok("banco de teste já tem alembic_version: segunda rodada, base não recriada")
+        return
+    published = NEW_RANGE.split(":")[0]
+    buffer = io.StringIO()
+    with redirect_stdout(buffer):
+        command.upgrade(alembic_config(), NEW_RANGE, sql=True)
+    new_tables = set(re.findall(r"CREATE TABLE (\w+)", buffer.getvalue()))
+    Base.metadata.create_all(engine)
+    for table in reversed(Base.metadata.sorted_tables):
+        if table.name in new_tables:
+            table.drop(engine, checkfirst=True)
+    command.stamp(alembic_config(), published)
+    ok(f"base vazia preparada no estado publicado ({published}); {len(new_tables)} tabelas novas ficam para as migrações")
+
+
 def run_online(expected_db: str) -> None:
     from app.core.config import settings
 
@@ -187,6 +217,12 @@ def run_online(expected_db: str) -> None:
 
     from alembic import command
     from sqlalchemy import text
+
+    try:
+        prepare_empty_base()
+    except Exception as exc:  # noqa: BLE001
+        fail(f"não consegui preparar a base do banco de teste: {exc}")
+        return
 
     try:
         command.upgrade(alembic_config(), "head")
@@ -228,9 +264,9 @@ def run_online(expected_db: str) -> None:
         st = svc.stats()
         (ok if st["written"] >= 1 and st["failed"] == 0 else fail)(f"gravação de evento: {st}")
 
-        from datetime import datetime, timedelta
+        from datetime import UTC, datetime, timedelta
 
-        today = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+        today = datetime.now(UTC).replace(tzinfo=None).replace(hour=0, minute=0, second=0, microsecond=0)
         rows, total = svc.list_events(
             db, user=MARK, source="painel", method="post", entity="bots", status="ok", text="100%",
             date_from=today - timedelta(days=1), date_to=today,

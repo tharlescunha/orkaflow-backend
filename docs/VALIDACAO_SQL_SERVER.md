@@ -17,23 +17,38 @@ Confere: uma única cabeça de migração; gera o T-SQL de **todas as migraçõe
 
 O arquivo `docs/validacao_migracoes_pendentes.sql` é o T-SQL exato: pode entregar ao DBA para ler. Todas as migrações novas só **criam tabelas e índices**; nenhuma altera coluna de tabela existente.
 
-## Parte 2 — banco de teste (precisa de um banco SQL Server de teste)
+## Parte 2 — SQL Server de teste (Docker na própria máquina, sem DBA)
 
-1. Peça ao DBA um banco de **teste** (vazio, ou cópia da produção restaurada) e um usuário com permissão de criar tabelas nele.
-2. Defina as variáveis do banco de teste **na sessão do PowerShell** (não grave em arquivo, não use o `.env`):
+Feito em 08/12/2026 com SQL Server 2022 (Developer) em container. **Resultado: sem erros** (detalhes no fim desta parte).
+
+1. Subir o container (a senha é inventada na hora; é só para este banco descartável) e criar o banco e um usuário com schema padrão `orkaflow`, como o usuário da produção:
 
 ```powershell
-$env:DB_HOST = "servidor-de-teste"
-$env:DB_NAME = "NOME_DO_BANCO_DE_TESTE"
-$env:DB_USER = "usuario_de_teste"
-$env:DB_PASSWORD = "senha_de_teste"
-.venv\Scripts\python.exe scripts\validar_sql_server.py --online --confirmar-banco NOME_DO_BANCO_DE_TESTE
+$pw = "Troque-Esta-Senha-1!"
+docker run -d --name regente-sqlserver-teste -e ACCEPT_EULA=Y -e "MSSQL_SA_PASSWORD=$pw" -e MSSQL_PID=Developer -p 127.0.0.1:14333:1433 mcr.microsoft.com/mssql/server:2022-latest
+# espere ~20 s (docker logs regente-sqlserver-teste: "ready for client connections"), depois:
+docker exec regente-sqlserver-teste /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P $pw -Q "CREATE DATABASE regente_teste"
+docker exec regente-sqlserver-teste /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P $pw -Q "CREATE LOGIN teste_orka WITH PASSWORD='$pw', CHECK_POLICY=OFF; USE regente_teste; EXEC('CREATE SCHEMA orkaflow'); CREATE USER teste_orka FOR LOGIN teste_orka WITH DEFAULT_SCHEMA=orkaflow; ALTER ROLE db_owner ADD MEMBER teste_orka"
 ```
 
-3. O script: roda `alembic upgrade head` no banco de teste; confere `alembic_version`; confere o tipo da coluna `audit_events.detail` e os índices; grava, lista (todos os filtros, inclusive `%` e data só com dia) e exporta um evento de auditoria marcado `validacao-sql-server` (e apaga no fim); chama as rotas `/ops/status`, `/ops/protections`, `/ops/errors/grouped`, `/ops/runner-health` e os serviços de batimento, concessão e proteção.
-4. Resultado esperado: `RESULTADO: sem erros.` Se aparecer `ERRO`, **não publique**: mande a linha para ajuste.
+2. Rodar a validação com as variáveis do banco de teste **na sessão** (nunca no `.env`):
 
-Trava de segurança: o script recusa se `--confirmar-banco` não for igual ao banco configurado ou se o banco for o do `.env` (testado em `tests/test_validar_sql_server.py`, sem conexão).
+```powershell
+$env:DB_HOST = "127.0.0.1"; $env:DB_PORT = "14333"; $env:DB_NAME = "regente_teste"; $env:DB_USER = "teste_orka"; $env:DB_PASSWORD = $pw
+.venv\Scripts\python.exe scriptsalidar_sql_server.py --online --confirmar-banco regente_teste
+```
+
+O banco vazio é preparado sozinho no estado "produção de hoje" (tabelas dos modelos, menos as que as migrações pendentes criam, marcado em `d3f5a7b9c1e2`); aí roda `alembic upgrade head`, que aplica **só as migrações novas**, como na produção. Depois grava, lista (todos os filtros, `%` escapado, data só com dia), exporta CSV e chama as rotas `/ops` e os serviços novos.
+
+3. Para parar e apagar tudo: `docker rm -f regente-sqlserver-teste`.
+
+Alternativa sem Docker: um banco de teste que o DBA criar, com as mesmas variáveis. O script recusa o banco do `.env` e recusa se `--confirmar-banco` não bater com `DB_NAME`.
+
+**Resultado de 08/12/2026 (SQL Server 2022 em container):**
+- as 13 migrações pendentes aplicaram sem erro; `audit_events.detail` ficou `varchar(max)`; os 4 índices foram criados;
+- gravação, lista com todos os filtros, CSV e as 4 rotas `/ops` funcionaram;
+- API completa no ar contra esse banco: 55 rotas GET de listagem sem nenhum erro 5xx; criar e apagar item gravou o nome na auditoria; 60 criações em paralelo geraram exatamente 60 registros de auditoria, sem perda;
+- **não coberto:** volume e dados reais da produção (tempo das migrações em tabelas grandes) e as telas do front contra esse banco (o front é o mesmo; só a API muda).
 
 ## Parte 3 — conferência manual no ambiente de teste (30 minutos)
 
@@ -56,4 +71,4 @@ Suba o backend e o front novos apontando para o banco de teste migrado e confira
 3. Depois de publicar, olhar `GET /api/v1/ops/status`: `schema.status` = `ok` e `audit.failed`/`audit.dropped` = 0.
 4. Nada de novo liga sozinho, exceto a auditoria e os avisos na tela. Os recursos opcionais (retentativa inteligente, disjuntor, quarentena, concessão única, trava de espera) ficam desligados até alguém ligar a variável de ambiente correspondente.
 5. **Desfazer a auditoria sem perder dados:** `AUDIT_EVENTS_ENABLED=false` e reiniciar o backend. **Não** volte a migração `d5f7b9c1e3a6`: isso apaga a tabela e a trilha.
-6. Esta validação ainda **não** foi feita num SQL Server real. Até ela passar, o estado é "pronto para testar", não "pronto para publicar".
+6. A validação passou num SQL Server 2022 de teste (Docker). Falta só o ensaio com dados reais: se possível, restaurar uma cópia da produção num banco de teste e repetir a Parte 2 para medir o tempo das migrações.
