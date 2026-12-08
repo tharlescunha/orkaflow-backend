@@ -30,7 +30,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-NEW_RANGE = "d3f5a7b9c1e2:e6a8c0d2f4b7"  # todas as migrações ainda não publicadas (do que a produção já tem até a da auditoria)
+NEW_RANGE = "e6a8c0d2f4b7:b9d1f3a5c7e8"  # migrações ainda não publicadas (a produção já tem tudo até e6a8c0d2f4b7, publicado em 08/12/2026)
 MARK = "validacao-sql-server"
 errors: list[str] = []
 

@@ -48,6 +48,7 @@ from app.models.revoked_token import RevokedToken
 from app.models.git_environment import GitEnvironment
 from app.models.sync_check import SyncAutomationPick, SyncCheck
 from app.models.system_setting import SystemSetting
+from app.models.ai_usage import AiUsageCall, AiUsageEvent, AiUsageMetric, AiUsageSession, AiUsageToolCall
 
 
 __all__ = [
@@ -97,4 +98,9 @@ __all__ = [
     "EnvVariable",
     "RunnerLogLine",
     "ApiToken",
+    "AiUsageCall",
+    "AiUsageEvent",
+    "AiUsageMetric",
+    "AiUsageSession",
+    "AiUsageToolCall",
 ]

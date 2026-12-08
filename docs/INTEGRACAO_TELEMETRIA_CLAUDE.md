@@ -4,8 +4,13 @@ Objetivo: a tela **AI Usage** do Regente mostrar o consumo real de tokens do tim
 a releitura de projeto e as economias possíveis. Hoje a tela usa **dados de exemplo**
 (`orkaflow-frontend/src/pages/ai-usage/ai-usage-sample-data.ts`). Este documento diz como ligar os dados reais.
 
-Estado em 08/12/2026: tela pronta com dados de exemplo; integração **não** ligada (falta a configuração no painel
-de administração do Claude e a rota de recebimento no backend).
+Estado em 09/12/2026: tela pronta com dados de exemplo e **rota de recebimento construída** (ainda não publicada; commit local).
+Falta: publicar (migração `b9d1f3a5c7e8` + `TELEMETRY_INGEST_TOKEN` no servidor), a configuração no painel de administração do Claude
+e ligar a tela aos dados reais (`GET /api/v1/ai-usage/summary`).
+
+**Achado do teste de 08/12:** o Claude Code 2.1.310 criou o cache com validade de **1 hora** (`cache_creation_1h_tokens`), não de 5 min.
+A regra "cache recriado após pausa" usa 1 h quando a chamada anterior criou cache de 1 h, e 5 min no caso contrário. Os textos da tela
+que falam em "pausa acima de 5 minutos" devem ser ajustados para "pausa maior que a validade do cache".
 
 ## 1. Como os dados chegam
 
@@ -58,20 +63,35 @@ Observações:
   comandos e caminhos de pasta. Fica desligada até decisão do time.
 - **Fora do alcance:** uso pelo site claude.ai e sessões em nuvem não aparecem. O limite exato de cada plano também não.
 
-## 3. O que falta construir no Regente (backend)
+## 3. Estado da construção no Regente (backend)
 
-1. **Rota de ingestão** `POST /api/v1/telemetry/otlp/v1/metrics` e `.../v1/logs`, autenticada por token próprio de escrita, aceitando OTLP JSON.
-   Resposta rápida (200 `{}`), com limite de tamanho do corpo e de taxa.
-2. **Tabelas** (migração Alembic, validada no SQL Server antes de publicar): eventos de chamada à API (`api_request`) e de ferramenta (`tool_result`)
-   agregados por hora, pessoa (e-mail), projeto (repositório), modelo e tipo; sessões (nova/retomada, início, fim); mapa e-mail → pessoa → setor;
-   mapa repositório/pasta → projeto → centro de custo.
-3. **Cálculo dos tipos de consumo** (os mesmos da tela): carga fixa (1ª chamada da sessão), exploração (Read/Glob/Grep no início), arquivo lido de novo
-   (exige detalhes de ferramenta), cache recriado após pausa (intervalo > 5 min entre chamadas da mesma sessão), retentativas, trabalho.
-   O corte entre "necessário" e "reduzível" é a mediana da equipe no mesmo projeto (hoje 1,5×); deve ficar configurável.
-4. **Rotas de leitura** para a tela, filtradas pelo setor do usuário (o gestor vê só o seu grupo) e período.
-5. **Cadastro de setores e pessoas** e o vínculo de pastas sem repositório a um projeto (para o rateio não perder o "sem projeto").
-6. **Retenção:** guardar o detalhado por 30 dias e o agregado por hora por mais tempo; sem texto de conversa.
-7. Trocar a fonte da tela: `ai-usage-sample-data.ts` → chamadas à API, e remover o aviso "Dados de exemplo".
+**Pronto (09/12/2026, commit local, não publicado)**
+
+1. **Rota de recebimento** `POST /api/v1/telemetry/otlp/v1/logs` e `/v1/metrics` (`app/api/v1/telemetry_ingest.py`). Token próprio
+   `TELEMETRY_INGEST_TOKEN` no servidor (sem ele a rota responde 503; token errado, 401). Só OTLP em JSON (protobuf recebe 415), com ou sem gzip,
+   corpo até `TELEMETRY_INGEST_MAX_BYTES` (5 MB), até 20 mil registros por envio. Responde `{}` como o padrão OTLP. Fica no painel (Azure) e no servidor completo.
+2. **Tabelas** (`app/models/ai_usage.py`, migração `b9d1f3a5c7e8`, validada no T-SQL offline): `ai_usage_calls` (cada chamada ao modelo, com tokens),
+   `ai_usage_tool_calls` (ferramentas), `ai_usage_sessions` (nova/retomada), `ai_usage_events` (compactação, erros, subagentes, decisões) e
+   `ai_usage_metrics` (linhas, commits, PRs, tempo ativo). Cada linha tem `dedupe_key`: reenvio do mesmo lote não duplica.
+3. **Privacidade no recebimento** (`app/services/telemetry_ingest_service.py`): só colunas conhecidas são gravadas. Texto de pedidos e respostas,
+   mensagens de erro, parâmetros e conteúdo de ferramentas são descartados mesmo que a máquina os envie; do detalhe de ferramenta só o caminho do arquivo.
+   Teste automatizado confere isso. Campo ou evento novo da telemetria (beta) é ignorado sem derrubar o recebimento.
+4. **Rota de leitura** `GET /api/v1/ai-usage/summary?days=30` (administrador): tokens por pessoa, projeto e modelo, sessões novas e retomadas,
+   carga fixa e cache recriado após pausa, bytes lidos por Read/Glob/Grep, linhas, commits e tempo ativo.
+5. Conferido com os arquivos reais enviados pelo Claude Code no teste de 08/12: 3 chamadas, 1 ferramenta, 4 sessões e 3 eventos gravados;
+   o reenvio de tudo não gravou nada de novo.
+
+**Falta**
+
+- **Publicar:** aplicar a migração `b9d1f3a5c7e8`, definir `TELEMETRY_INGEST_TOKEN` no Azure e no Linux, publicar o backend.
+- **Cadastro de setores e pessoas** (e-mail → pessoa → setor) e o vínculo de pastas sem repositório a um projeto/centro de custo (para o rateio não perder o "sem projeto").
+  Hoje o resumo mostra o e-mail e agrupa tudo por repositório.
+- **Divisão em exploração e arquivo lido de novo:** exige a opção de detalhes das ferramentas (caminho do arquivo) e uma regra de comparação com a
+  mediana do projeto (hoje 1,5×, configurável). O resumo já entrega carga fixa, cache recriado e bytes lidos.
+- **Filtro por setor** nas rotas de leitura (o gestor vê só o seu grupo) e período por datas.
+- **Retenção:** apagar o detalhado depois de 30 dias e manter o agregado; hoje nada é apagado.
+- **Tela:** trocar `ai-usage-sample-data.ts` por chamadas a `/ai-usage/summary` e remover o aviso "Dados de exemplo".
+- **Escala:** o resumo agrega em memória; com muitas pessoas ou meses de dados, passar para agregação no banco.
 
 ## 4. Como testar antes de ligar para todos
 

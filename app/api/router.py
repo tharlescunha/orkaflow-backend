@@ -60,6 +60,8 @@ from app.api.v1.worker_runtime_events import router as worker_runtime_events_rou
 from app.api.v1.worker_screenshot import router as worker_screenshot_router
 
 from app.api.v1.public_downloads import router as public_downloads_router
+from app.api.v1.telemetry_ingest import router as telemetry_ingest_router
+from app.api.v1.ai_usage import router as ai_usage_router
 
 
 api_router = APIRouter()
@@ -69,6 +71,8 @@ public_router.include_router(health_router)
 public_router.include_router(auth_router)
 public_router.include_router(public_downloads_router)
 public_router.include_router(releases_public_router)
+# Telemetria do Claude Code: token próprio (só envia), sem login de usuário. Fica no painel (Azure) e no servidor completo.
+public_router.include_router(telemetry_ingest_router)
 
 protected_router = APIRouter(
     # block_viewer_writes já inclui o login (get_current_user) e barra alteração de quem tem perfil só de leitura.
@@ -106,6 +110,7 @@ protected_router.include_router(api_tokens_router)
 protected_router.include_router(ops_router)
 protected_router.include_router(audit_events_router)
 protected_router.include_router(user_api_tokens_router)
+protected_router.include_router(ai_usage_router)
 
 worker_router = APIRouter()
 worker_router.include_router(worker_registration_router, dependencies=[Depends(token_scope_guard)])

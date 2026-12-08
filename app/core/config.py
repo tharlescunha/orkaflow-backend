@@ -108,6 +108,11 @@ class Settings(BaseSettings):
     graph_client_secret: str | None = Field(None, alias="GRAPH_CLIENT_SECRET")
     graph_poll_seconds: int = Field(60, alias="GRAPH_POLL_SECONDS")
 
+    # Telemetria do Claude Code (OpenTelemetry): token que as máquinas do time usam para enviar o consumo. Vazio = rota desligada.
+    # Não é segredo forte (fica legível nas configurações gerenciadas do Claude Code): só permite ENVIAR telemetria; troque quando quiser.
+    telemetry_ingest_token: str | None = Field(None, alias="TELEMETRY_INGEST_TOKEN")
+    telemetry_ingest_max_bytes: int = Field(5_000_000, ge=1000, alias="TELEMETRY_INGEST_MAX_BYTES")
+
     # A2: exigir `task_id` ao resolver credencial. Desligado = aceita sem task (robôs antigos que chamam a rota direto) e só
     # registra aviso. Ligar depois de conferir nos logs que ninguém mais cai nesse caminho.
     credentials_require_task: bool = Field(False, alias="CREDENTIALS_REQUIRE_TASK")

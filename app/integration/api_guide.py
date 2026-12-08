@@ -3795,3 +3795,52 @@ GUIDE.update({
 })
 
 TAG_GUIDE.setdefault("Auditoria", "Trilha de auditoria automática de tudo que foi alterado (painel, tokens e MCP).")
+
+_TELEMETRY_AUTH = (
+    "Autenticação própria: `Authorization: Bearer <TELEMETRY_INGEST_TOKEN>` (token só de envio, definido no servidor; "
+    "sem ele a rota responde 503). Aceita **OTLP em JSON** (`OTEL_EXPORTER_OTLP_PROTOCOL=http/json`), com ou sem gzip; protobuf recebe 415. "
+    "Quem chama é o Claude Code de cada analista, configurado pela conta Team (veja docs/INTEGRACAO_TELEMETRIA_CLAUDE.md). "
+    "Só números e nomes técnicos são gravados: texto de pedidos/respostas e conteúdo de ferramentas são descartados."
+)
+
+GUIDE.update({
+    "POST /api/v1/telemetry/otlp/v1/logs": {
+        "summary": "Receber eventos da telemetria do Claude Code",
+        "description": (
+            "Grava as chamadas ao modelo (`api_request`: tokens de entrada, saída, cache lido e cache criado, modelo, esforço, duração), "
+            "as ferramentas usadas (`tool_result`: nome, duração e tamanho do retorno) e alguns eventos (compactação, erros, subagentes). "
+            "Reenvio do mesmo lote não duplica.\n\n" + _TELEMETRY_AUTH
+        ),
+        "example_response": {},
+    },
+    "POST /api/v1/telemetry/otlp/v1/metrics": {
+        "summary": "Receber métricas da telemetria do Claude Code",
+        "description": (
+            "Grava início de sessão (nova ou retomada), linhas de código, commits, pull requests e tempo ativo. "
+            "Tokens e custo já chegam por chamada, nos eventos.\n\n" + _TELEMETRY_AUTH
+        ),
+        "example_response": {},
+    },
+    "GET /api/v1/ai-usage/summary": {
+        "summary": "Consumo de tokens do Claude Code por pessoa, projeto e modelo",
+        "description": (
+            "Totais do período (`days`, padrão 30) a partir da telemetria recebida: tokens por pessoa (e-mail), por projeto (repositório git) "
+            "e por modelo, sessões novas e retomadas, carga fixa da primeira chamada de cada sessão e cache recriado após pausa.\n\n" + _ADMIN
+        ),
+        "example_response": {
+            "days": 30,
+            "since": "2026-11-09T13:45:00+00:00",
+            "total_tokens": 186000000,
+            "calls": 5230,
+            "people": [{"email": "analista@empresa.com.br", "tokens": 62000000, "input_tokens": 400000, "output_tokens": 3100000,
+                        "cache_read_tokens": 51000000, "cache_creation_tokens": 7500000, "calls": 1900, "sessions": 38,
+                        "new_sessions": 5, "resumed_sessions": 33, "fixed_tokens": 3200000, "pause_recreated_tokens": 1400000,
+                        "read_tool_bytes": 91000000, "lines_added": 3140, "commits": 26, "active_cli_seconds": 61200}],
+            "projects": [{"repo_name": "orkaflow-backend", "tokens": 38000000, "by_person": {"analista@empresa.com.br": 38000000}}],
+            "models": [{"model": "claude-opus-5-5", "tokens": 128000000, "calls": 3100}],
+        },
+    },
+})
+
+TAG_GUIDE.setdefault("Telemetry", "Recebimento da telemetria do Claude Code (consumo de tokens do time).")
+TAG_GUIDE.setdefault("AI Usage", "Totais do consumo do Claude Code recebido pela telemetria.")
