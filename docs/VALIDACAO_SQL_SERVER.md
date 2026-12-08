@@ -35,7 +35,7 @@ docker exec regente-sqlserver-teste /opt/mssql-tools18/bin/sqlcmd -C -S localhos
 
 ```powershell
 $env:DB_HOST = "127.0.0.1"; $env:DB_PORT = "14333"; $env:DB_NAME = "regente_teste"; $env:DB_USER = "teste_orka"; $env:DB_PASSWORD = $pw
-.venv\Scripts\python.exe scriptsalidar_sql_server.py --online --confirmar-banco regente_teste
+.venv\Scripts\python.exe scripts/validar_sql_server.py --online --confirmar-banco regente_teste
 ```
 
 O banco vazio é preparado sozinho no estado "produção de hoje" (tabelas dos modelos, menos as que as migrações pendentes criam, marcado em `d3f5a7b9c1e2`); aí roda `alembic upgrade head`, que aplica **só as migrações novas**, como na produção. Depois grava, lista (todos os filtros, `%` escapado, data só com dia), exporta CSV e chama as rotas `/ops` e os serviços novos.
