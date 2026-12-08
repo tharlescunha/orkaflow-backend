@@ -26,6 +26,7 @@ class AuditEventRead(OrkaBaseSchema):
     path: str
     entity: str | None = None
     entity_id: int | None = None
+    entity_label: str | None = None
     action: str | None = None
     status_code: int | None = None
     ip: str | None = None

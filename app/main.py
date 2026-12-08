@@ -116,6 +116,8 @@ async def log_requests(request: Request, call_next):
     started = time.perf_counter()
     audit_body = None
     audit_body_omitted = False
+    audit_label = None
+    audit_created = None
     try:
         from app.services import audit_event_service as _audit
 
@@ -127,6 +129,10 @@ async def log_requests(request: Request, call_next):
                 audit_body = await request.body()  # o Starlette guarda o corpo: a rota ainda o recebe
             else:
                 audit_body_omitted = declared != '0'
+        if audited and request.method in ('PUT', 'PATCH', 'DELETE'):
+            from starlette.concurrency import run_in_threadpool
+
+            audit_label = await run_in_threadpool(_audit.lookup_label, path)  # nome do item, antes da ação
     except Exception:
         audited = False
         audit_body = None
@@ -140,7 +146,7 @@ async def log_requests(request: Request, call_next):
                 duration_ms=int((time.perf_counter() - started) * 1000),
                 ip=client_ip(request), user_agent=request.headers.get('user-agent'),
                 state=dict(getattr(request.state, '_state', {}) or {}), body=audit_body,
-                body_omitted=audit_body_omitted,
+                body_omitted=audit_body_omitted, label=audit_label, created=audit_created,
             )
             if event is not None:
                 _audit.submit(event)  # em segundo plano, executor próprio e fila limitada
@@ -156,6 +162,16 @@ async def log_requests(request: Request, call_next):
         raise
     elapsed_ms = (time.perf_counter() - started) * 1000
     if audited:
+        try:
+            if (
+                request.method == 'POST'
+                and 200 <= response.status_code < 300
+                and 'json' in (response.headers.get('content-type') or '')
+                and hasattr(response, 'body_iterator')
+            ):
+                response, audit_created = await _audit.capture_json_response(response)  # id/nome do que foi criado
+        except Exception:
+            logger.debug('Falha ao ler a resposta para a auditoria', exc_info=True)
         _record_audit(response.status_code)
     msg = f"HTTP {request.method} {path} -> {response.status_code} ({elapsed_ms:.0f}ms)"
 

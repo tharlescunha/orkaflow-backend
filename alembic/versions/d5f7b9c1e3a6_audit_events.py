@@ -30,6 +30,7 @@ def upgrade() -> None:
         sa.Column("path", sa.String(400), nullable=False),
         sa.Column("entity", sa.String(60), nullable=True),
         sa.Column("entity_id", sa.Integer(), nullable=True),
+        sa.Column("entity_label", sa.String(200), nullable=True),
         sa.Column("action", sa.String(60), nullable=True),
         sa.Column("status_code", sa.Integer(), nullable=True),
         sa.Column("ip", sa.String(64), nullable=True),

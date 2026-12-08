@@ -351,6 +351,64 @@ class HardeningTests(unittest.TestCase):
                 deps.token_scope_guard(req, current_user=object())
 
 
+class NomeEIdTests(unittest.TestCase):
+    def test_nome_lido_antes_de_apagar(self):
+        engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+
+        @event.listens_for(engine, "connect")
+        def _f(conn, _r):
+            from datetime import UTC, datetime
+
+            conn.create_function("sysdatetimeoffset", 0, lambda: datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S"))
+
+        Base.metadata.create_all(engine)
+        Session = sessionmaker(bind=engine, expire_on_commit=False)
+        from app.models.repository import Repository
+
+        db = Session()
+        repo = Repository(name="Repo do Auditor")
+        db.add(repo)
+        db.commit()
+        with mock.patch("app.core.database.SessionLocal", Session):
+            self.assertEqual("Repo do Auditor", svc.lookup_label(f"/api/v1/repositories/{repo.id}"))
+            self.assertIsNone(svc.lookup_label("/api/v1/repositories/999"))
+            self.assertIsNone(svc.lookup_label("/api/v1/things/1"))  # rota desconhecida: sem nome, sem erro
+
+    def test_evento_leva_nome_e_id_criado(self):
+        ev = _event(path="/api/v1/bots/", label=None, created={"id": 42, "name": "Bot Novo"})
+        self.assertEqual((42, "Bot Novo"), (ev["entity_id"], ev["entity_label"]))
+        ev = _event(method="DELETE", path="/api/v1/bots/7", label="Bot Velho")
+        self.assertEqual((7, "Bot Velho"), (ev["entity_id"], ev["entity_label"]))
+
+    def test_resposta_de_criacao_chega_igual_e_o_id_e_gravado(self):
+        captured = []
+        from app.main import log_requests
+
+        app = FastAPI()
+        app.middleware("http")(log_requests)
+
+        @app.post("/api/v1/bots/")
+        async def create(request: Request):
+            request.state.audit_user_id = 1
+            request.state.audit_login = "ana"
+            return {"id": 9, "name": "Bot Criado"}
+
+        mw = MiddlewareTests()
+        with mock.patch.object(svc, "submit", side_effect=captured.append):
+            status, payload = mw._call(app, "POST", "/api/v1/bots/", b'{"name": "Bot Criado"}')
+        self.assertEqual((200, {"id": 9, "name": "Bot Criado"}), (status, json.loads(payload)))
+        self.assertEqual((9, "Bot Criado"), (captured[0]["entity_id"], captured[0]["entity_label"]))
+
+    def test_role_invalida_e_recusada(self):
+        from pydantic import ValidationError
+
+        from app.schemas.user import UserUpdate
+
+        with self.assertRaises(ValidationError):
+            UserUpdate(role="user")
+        self.assertEqual("viewer", UserUpdate(role="viewer").role)
+
+
 class ProtecaoTests(unittest.TestCase):
     def test_token_restrito_nao_alcanca_a_auditoria(self):
         self.assertIn("/audit", deps.SCOPED_BLOCKED_PREFIXES)

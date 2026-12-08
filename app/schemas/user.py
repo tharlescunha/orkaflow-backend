@@ -4,7 +4,7 @@ from datetime import datetime
 
 from typing import Annotated
 
-from pydantic import Field, StringConstraints
+from pydantic import Field, StringConstraints, field_validator
 
 from app.schemas.common import OrkaBaseSchema
 
@@ -48,7 +48,22 @@ class UserBase(OrkaBaseSchema):
     )
 
 
+_VALID_ROLES = ("admin", "operator", "viewer")
+
+
+def _check_role(value):
+    # Role fora da lista gravava a linha e depois derrubava a listagem de usuários (erro 500).
+    if value is not None and value not in _VALID_ROLES:
+        raise ValueError(f"Role inválida. Use uma de: {', '.join(_VALID_ROLES)}.")
+    return value
+
+
 class UserCreate(UserBase):
+    @field_validator("role")
+    @classmethod
+    def _role_ok(cls, value):
+        return _check_role(value)
+
     password: str = Field(
         ...,
         min_length=6,
@@ -65,6 +80,11 @@ class UserUpdate(OrkaBaseSchema):
     role: str | None = Field(default=None, min_length=1, max_length=50)
     profile_id: int | None = None
     password: str | None = Field(default=None, min_length=6, max_length=128)
+
+    @field_validator("role")
+    @classmethod
+    def _role_ok(cls, value):
+        return _check_role(value)
 
 
 class UserRead(OrkaBaseSchema):

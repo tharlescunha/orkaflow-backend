@@ -129,6 +129,85 @@ def summarize_body(raw: bytes | None) -> str | None:
     return text if len(text) <= MAX_DETAIL_CHARS else text[:MAX_DETAIL_CHARS] + "…"
 
 
+# Rota -> (módulo do modelo, classe, campo com o nome legível): só para dar nome ao item na trilha.
+LABEL_SOURCES = {
+    "automations": ("app.models.automation", "Automation", "name"),
+    "bots": ("app.models.bot", "Bot", "name"),
+    "schedules": ("app.models.schedule", "Schedule", "name"),
+    "runners": ("app.models.runner", "Runner", "name"),
+    "repositories": ("app.models.repository", "Repository", "name"),
+    "env-variables": ("app.models.env_variable", "EnvVariable", "name"),
+    "credentials": ("app.models.credential", "Credential", "label"),
+    "users": ("app.models.user", "User", "login"),
+}
+LABEL_KEYS = ("name", "label", "login", "title")
+MAX_RESPONSE_BYTES = 65536
+
+
+def lookup_label(path: str) -> str | None:
+    """Nome do item que a rota vai alterar/apagar (lido ANTES da ação, senão o nome do apagado se perde). Nunca levanta."""
+    try:
+        entity, entity_id, _ = split_path(path, "PUT")
+        source = LABEL_SOURCES.get(entity or "")
+        if not source or entity_id is None:
+            return None
+        import importlib
+
+        from app.core.database import SessionLocal
+
+        model = getattr(importlib.import_module(source[0]), source[1])
+        db = SessionLocal()
+        try:
+            obj = db.get(model, entity_id)
+            value = getattr(obj, source[2], None) if obj is not None else None
+        finally:
+            db.close()
+        return str(value)[:200] if value else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+async def capture_json_response(response):
+    """Lê o corpo (pequeno) de uma resposta JSON de criação para saber o id e o nome criados; devolve (resposta, dados).
+
+    A resposta devolvida entrega exatamente os mesmos bytes e cabeçalhos; se passar de 64 KB, o resto segue em fluxo.
+    """
+    from starlette.responses import Response, StreamingResponse
+
+    iterator = response.body_iterator
+    chunks: list[bytes] = []
+    size = 0
+    complete = True
+    async for chunk in iterator:
+        chunk = chunk if isinstance(chunk, bytes) else chunk.encode()
+        chunks.append(chunk)
+        size += len(chunk)
+        if size > MAX_RESPONSE_BYTES:
+            complete = False
+            break
+    if complete:
+        body = b"".join(chunks)
+        rebuilt = Response(content=body, status_code=response.status_code)
+        rebuilt.raw_headers = list(response.raw_headers)
+        data = None
+        try:
+            parsed = json.loads(body)
+            data = parsed if isinstance(parsed, dict) else None
+        except Exception:  # noqa: BLE001
+            data = None
+        return rebuilt, data
+
+    async def _rest():
+        for chunk in chunks:
+            yield chunk
+        async for chunk in iterator:
+            yield chunk
+
+    rebuilt = StreamingResponse(_rest(), status_code=response.status_code)
+    rebuilt.raw_headers = list(response.raw_headers)
+    return rebuilt, None
+
+
 _login_seen: dict[str, float] = {}
 
 
@@ -164,6 +243,8 @@ def build_event(
     state: dict,
     body: bytes | None,
     body_omitted: bool = False,
+    label: str | None = None,
+    created: dict | None = None,
 ) -> dict | None:
     """Dados da linha de auditoria, ou None se esta requisição não deve ser registrada."""
     rel = relative_path(path)
@@ -190,7 +271,13 @@ def build_event(
         source = "painel"
 
     entity, entity_id, action = split_path(path, method)
+    if created:
+        if entity_id is None and isinstance(created.get("id"), int):
+            entity_id = created["id"]
+        if not label:
+            label = next((str(created[k]) for k in LABEL_KEYS if created.get(k)), None)
     return {
+        "entity_label": (label or None) and label[:200],
         "user_id": user_id,
         "user_login": (login or "")[:100] or None,
         "source": source,
@@ -345,7 +432,7 @@ def list_events(db: Session, *, skip: int = 0, limit: int = 50, **filters) -> tu
     return list(rows), int(total)
 
 
-CSV_HEADER = ["data_hora", "usuario", "origem", "token", "metodo", "caminho", "entidade", "id", "acao", "status", "ip", "detalhe"]
+CSV_HEADER = ["data_hora", "usuario", "origem", "token", "metodo", "caminho", "entidade", "id", "nome_item", "acao", "status", "ip", "detalhe"]
 
 
 def _csv_cell(value):
@@ -371,6 +458,7 @@ def export_csv(db: Session, *, limit: int = 20000, **filters) -> str:
                 r.path,
                 r.entity or "",
                 r.entity_id if r.entity_id is not None else "",
+                r.entity_label or "",
                 r.action or "",
                 r.status_code if r.status_code is not None else "",
                 r.ip or "",

@@ -30,6 +30,8 @@ class AuditEvent(Base, BaseModelMixin):
     path: Mapped[str] = mapped_column(String(400), nullable=False)
     entity: Mapped[str | None] = mapped_column(String(60), nullable=True)
     entity_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Nome legível do item mexido (lido antes de apagar/alterar ou da resposta de criação), quando a rota é conhecida.
+    entity_label: Mapped[str | None] = mapped_column(String(200), nullable=True)
     action: Mapped[str | None] = mapped_column(String(60), nullable=True)
     status_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
     ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
