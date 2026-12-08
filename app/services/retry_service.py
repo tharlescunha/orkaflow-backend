@@ -210,7 +210,8 @@ def _non_retryable_reason(db: Session, task: Task) -> str | None:
 def _backoff_seconds(base: int, attempt: int) -> int:
     """Atraso que dobra a cada tentativa, a partir do atraso do agendamento (ou 30 s), com teto de 30 min."""
     start = base if base > 0 else BACKOFF_BASE_SECONDS
-    return min(BACKOFF_MAX_SECONDS, start * (2 ** max(0, attempt)))
+    # O teto de 30 min nunca encurta um atraso que o próprio agendamento já configurou maior.
+    return max(start, min(BACKOFF_MAX_SECONDS, start * (2 ** max(0, attempt))))
 
 
 def _other_free_runner(db: Session, task: Task, automation: Automation) -> int | None:

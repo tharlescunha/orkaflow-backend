@@ -25,6 +25,7 @@ MODULE_BY_SEGMENT = {
     "task-errors": "tasks",
     "repositories": "repositories",
     "dashboard": "dashboard",
+    "ops": "tasks",  # erros agrupados, proteções e saúde: quem não vê tasks não vê isto
 }
 
 _MAX_ENTRIES = 300

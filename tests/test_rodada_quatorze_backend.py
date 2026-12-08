@@ -376,3 +376,16 @@ class ReleaseNotUndoneTests(ProtectionTests):
         _, raw = tokens.create_token(self.fx.db, self.fx.user, "ia", 30, "read")
         with mock.patch.object(self.fx.db, "scalar", side_effect=RuntimeError("deadlock 1205")):
             self.assertEqual("read", tokens.scope_for_raw(self.fx.db, raw))
+
+
+class OpsBeforeMigrationTests(unittest.TestCase):
+    def test_status_e_protecoes_sem_tabela_nao_dao_500(self):
+        fx = Fixture()
+        fx.db.execute(text("DROP TABLE auto_protections"))
+        self.assertEqual([], AutoProtectionService(fx.db).list())
+        self.assertEqual([], ops.ops_status(db=fx.db)["protections"]["open"])
+
+    def test_ops_entra_no_mapa_de_permissoes_como_tasks(self):
+        from app.core import permission_observer
+
+        self.assertEqual(("tasks", "view"), permission_observer.required_permission("GET", "/api/v1/ops/errors/grouped"))

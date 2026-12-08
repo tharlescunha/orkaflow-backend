@@ -56,7 +56,7 @@ def record_heartbeat(service: str, data: dict[str, Any]) -> None:
     try:
         now = time.monotonic()
         with _write_lock:
-            if now - _last_write.get(service, -1e9) < HEARTBEAT_WRITE_EVERY_SECONDS and not data.get("consecutive_failures"):
+            if now - _last_write.get(service, -1e9) < HEARTBEAT_WRITE_EVERY_SECONDS:
                 return
             _last_write[service] = now
         from app.core.database import SessionLocal

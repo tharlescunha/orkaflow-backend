@@ -220,8 +220,13 @@ class AutoProtectionService:
 
     # ---------------------------------------------------------------- painel
     def list(self) -> list[dict]:
+        try:
+            rows = self.db.scalars(select(AutoProtection).order_by(AutoProtection.opened_at.desc())).all()
+        except Exception:  # noqa: BLE001  (tabela ainda não migrada: lista vazia, nunca 500)
+            self.db.rollback()
+            return []
         out = []
-        for row in self.db.scalars(select(AutoProtection).order_by(AutoProtection.opened_at.desc())).all():
+        for row in rows:
             if row.state == "released":
                 continue
             if row.kind == "breaker":
