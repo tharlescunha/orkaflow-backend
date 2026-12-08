@@ -1,3 +1,4 @@
+import asyncio
 import re
 import time
 from contextlib import asynccontextmanager
@@ -114,12 +115,40 @@ async def log_requests(request: Request, call_next):
     path = request.url.path
     quiet = bool(_HIGH_FREQUENCY_RE.search(path))
     started = time.perf_counter()
+    audit_body = None
+    try:
+        from app.services import audit_event_service as _audit
+
+        audited = _audit.should_audit(request.method, path)
+        if audited and 'json' in (request.headers.get('content-type') or '') and int(request.headers.get('content-length') or 0) <= _audit.MAX_BODY_BYTES:
+            audit_body = await request.body()
+
+            async def _replay():  # devolve o mesmo corpo para a rota
+                return {'type': 'http.request', 'body': audit_body, 'more_body': False}
+
+            request._receive = _replay
+    except Exception:
+        audited = False
+        audit_body = None
     try:
         response = await call_next(request)
     except Exception:
         logger.exception(f"HTTP {request.method} {path} -> exceção não tratada")
         raise
     elapsed_ms = (time.perf_counter() - started) * 1000
+    if audited:
+        try:
+            from app.core.login_throttle import client_ip
+
+            event = _audit.build_event(
+                method=request.method, path=path, status_code=response.status_code, duration_ms=int(elapsed_ms),
+                ip=client_ip(request), user_agent=request.headers.get('user-agent'),
+                state=dict(getattr(request.state, '_state', {}) or {}), body=audit_body,
+            )
+            if event is not None:
+                asyncio.get_running_loop().run_in_executor(None, _audit.write_event, event)  # em segundo plano
+        except Exception:
+            logger.debug('Falha ao montar evento de auditoria', exc_info=True)
     msg = f"HTTP {request.method} {path} -> {response.status_code} ({elapsed_ms:.0f}ms)"
 
     # Cabeçalhos de segurança que não mudam o comportamento da API (JSON): sem adivinhar o tipo do conteúdo e sem

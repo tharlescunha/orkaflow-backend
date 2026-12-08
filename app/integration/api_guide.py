@@ -3749,3 +3749,25 @@ GUIDE.update({
 })
 
 TAG_GUIDE.setdefault("Operação", "Estado dos serviços em segundo plano, proteções automáticas, erros agrupados e saúde das máquinas.")
+
+
+GUIDE.update({
+    "GET /api/v1/audit/events": {
+        "summary": "Trilha de auditoria: quem fez o quê",
+        "description": (
+            "Só administrador. Lista, da mais nova para a mais antiga, tudo que foi alterado pelo painel, por token de "
+            "integração e pelo MCP (criar, editar, excluir, executar, entrar). Filtros: `user`, `source` "
+            "(painel|token|mcp|login), `method`, `entity`, `entity_id`, `status` (ok|erro), `date_from`, `date_to`, "
+            "`text`; paginação por `skip`/`limit` (até 200). Valores sensíveis (senhas, tokens, chaves) saem mascarados. "
+            + _BEARER
+        ),
+        "example_response": {"total": 1, "items": [{"id": 1, "user_login": "ana", "source": "painel", "method": "POST", "entity": "automations", "action": "create", "status_code": 201}]},
+    },
+    "GET /api/v1/audit/events/export": {
+        "summary": "Exporta a trilha de auditoria em CSV",
+        "description": "Só administrador. Mesmos filtros da listagem; até 20 000 linhas, separador `;`, UTF-8 com BOM. " + _BEARER,
+        "example_response": "data_hora;usuario;origem;token;metodo;caminho;entidade;id;acao;status;ip;detalhe",
+    },
+})
+
+TAG_GUIDE.setdefault("Auditoria", "Trilha de auditoria automática de tudo que foi alterado (painel, tokens e MCP).")

@@ -439,7 +439,20 @@ Tudo abaixo vem **desligado ou sem efeito** até alguém ligar; nenhuma tela ou 
 | 9 | UX2 erros agrupados | `GET /ops/errors/grouped` e cartão "Erros agrupados por causa" na tela Erros | Automático |
 | 10 | SG2 + ES5 | Worker apaga `task_*` antigos de `tmp` na partida (guardam parâmetros/credenciais); `SET LOCK_TIMEOUT` opcional e repetição em deadlock 1205 no batimento | `DB_LOCK_TIMEOUT_MS` (0 = desligado) |
 
-**Migrações para o deploy, em ordem:** `e4a6b8c0d2f3`, `f5b7c9d1e3a4`, `a6c8e0f2b4d6`, `b7d9f1a3c5e7`, `c8e0f2a4b6d8`, `d9f1a3c5e7b9`, `e0a2c4e6f8b1`, `f1b3d5a7c9e2` (batimento/concessão), `a2c4e6f8b0d3` (proteções), `b3d5f7a9c1e4` (escopo de token), `c4e6a8b0d2f5` (saúde da máquina). O código novo funciona (sem as funções novas) mesmo antes das migrações: toda leitura das tabelas novas falha aberta.
+**Migrações para o deploy, em ordem:** `e4a6b8c0d2f3`, `f5b7c9d1e3a4`, `a6c8e0f2b4d6`, `b7d9f1a3c5e7`, `c8e0f2a4b6d8`, `d9f1a3c5e7b9`, `e0a2c4e6f8b1`, `f1b3d5a7c9e2` (batimento/concessão), `a2c4e6f8b0d3` (proteções), `b3d5f7a9c1e4` (escopo de token), `c4e6a8b0d2f5` (saúde da máquina), `d5f7b9c1e3a6` (auditoria). O código novo funciona (sem as funções novas) mesmo antes das migrações: toda leitura das tabelas novas falha aberta.
 
 **Rotas novas** (todas com guia em `/integration`): `GET /ops/status`, `GET /ops/protections`, `POST /ops/protections/{kind}/{id}/release`, `GET /ops/errors/grouped`, `GET /ops/runner-health`.
 Testes: `tests/test_rodada_quatorze_backend.py` (26) e `tests/test_rodada_quatorze_worker.py` (11).
+
+## Auditoria automática (08/12/2026, backend + front, só local)
+
+Pedido do responsável: registrar tudo que usuários, tokens de integração e o MCP fazem, para auditorias futuras.
+
+- **O que grava:** toda requisição que altera dados (POST, PUT, PATCH, DELETE) feita por usuário identificado, mais as tentativas de entrada (certas e erradas). Cada linha tem: data, usuário, origem (`painel`, `token`, `mcp`, `login`), prefixo do token, método, caminho, entidade, id, ação (criou/alterou/apagou/ação), código de resposta, IP, navegador, resumo dos dados enviados e duração. Ferramentas diretas do MCP que alteram dados entram com o nome e os argumentos; `chamar_api` já é registrada pela própria rota chamada.
+- **Segredos:** campos com nome parecido com senha, token, chave, valor, credencial, cookie etc. saem como `***` (inclusive valores de parâmetros comuns, por cautela). Textos longos são cortados (200 caracteres por campo, 2000 no total).
+- **Fora do registro:** leituras (GET), rotas das máquinas (`/worker`), `/health` e tentativas anônimas (401) que não são de login. Quem **consultou** segredos não é registrado nesta versão.
+- **Não atrapalha a operação:** a gravação roda em segundo plano, em sessão própria; se falhar só vai para o log; se a tabela ainda não existe (migração pendente) pausa 5 minutos e tenta de novo. `AUDIT_EVENTS_ENABLED=false` desliga.
+- **Consulta (só administrador):** `GET /api/v1/audit/events` (filtros: usuário, origem, método, entidade, id, resultado, período, texto; paginação) e `GET /api/v1/audit/events/export` (CSV com `;`, até 20 000 linhas). Tela **Administração > Auditoria**. Token `operate`/`read` nunca alcança `/audit`. Não existe rota para editar ou apagar registros.
+- **Migração nova:** `d5f7b9c1e3a6` (tabela `audit_events`, 6 índices). Tabela `audit_logs` antiga continua separada.
+- **Pendências de decisão/TI:** guardar por pelo menos 1 ano (a tabela cresce; combinar rotina de arquivamento); para imutabilidade de verdade, a TI deve tirar `UPDATE`/`DELETE` da tabela do usuário da aplicação no SQL Server; validar a migração no SQL Server real antes de publicar.
+- Testes: `tests/test_auditoria_eventos.py` (17).

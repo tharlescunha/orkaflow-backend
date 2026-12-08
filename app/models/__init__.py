@@ -1,4 +1,5 @@
 from app.models.access_control import Permission, Profile
+from app.models.audit_event import AuditEvent
 from app.models.audit_log import AuditLog
 from app.models.automation import Automation
 from app.models.automation_exclusive_group import (
@@ -83,6 +84,7 @@ __all__ = [
     "TaskItem",
     "Lock",
     "Notification",
+    "AuditEvent",
     "AuditLog",
     "TaskTelemetry",
     "WorkerRuntimeEvent",

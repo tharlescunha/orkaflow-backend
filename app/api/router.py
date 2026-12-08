@@ -26,6 +26,7 @@ from app.api.v1.releases import router as releases_router
 from app.api.v1.dashboard import router as dashboard_router
 from app.api.v1.maintenance import router as maintenance_router
 from app.api.v1.ops import router as ops_router
+from app.api.v1.audit_events import router as audit_events_router
 
 from app.api.v1.worker_registration import router as worker_registration_router
 from app.api.v1.worker_auth import router as worker_auth_router
@@ -103,6 +104,7 @@ protected_router.include_router(sync_router)
 protected_router.include_router(dbstatus_router)
 protected_router.include_router(api_tokens_router)
 protected_router.include_router(ops_router)
+protected_router.include_router(audit_events_router)
 protected_router.include_router(user_api_tokens_router)
 
 worker_router = APIRouter()

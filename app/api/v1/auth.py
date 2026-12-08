@@ -27,6 +27,9 @@ def login(
     request: Request,
     db: Session = Depends(get_db),
 ):
+    state = getattr(request, "state", None)
+    if state is not None:
+        state.audit_login = payload.login  # só para a auditoria da tentativa de entrada
     key = throttle_key(request, payload.login)
     login_throttle.check(key)  # 429 depois de várias senhas erradas deste IP + login
     service = AuthService(db)

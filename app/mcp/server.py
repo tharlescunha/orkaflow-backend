@@ -166,6 +166,14 @@ async def _dispatch(message: Any, request: Request, db: Session, user) -> dict |
     """Ferramentas assíncronas (que chamam a API por dentro) rodam no loop; o resto, fora dele."""
     if isinstance(message, dict) and message.get("method") == "tools/call" and "id" in message:
         params = message.get("params") or {}
+        if isinstance(params, dict) and params.get("name") in _WRITE_TOOLS:
+            # Auditoria: ferramentas diretas que alteram dados (chamar_api já é auditada pela própria rota chamada).
+            from app.services import audit_event_service
+
+            tools = getattr(request.state, "audit_mcp_tools", None)
+            if tools is None:
+                tools = request.state.audit_mcp_tools = []
+            tools.append(f"{params.get('name')} {audit_event_service.summarize_body(json.dumps(params.get('arguments') or {}).encode()) or ''}".strip())
         if getattr(request.state, "token_scope", "full") != "full" and isinstance(params, dict):
             if params.get("name") in SCOPED_DENIED_TOOLS.get(request.state.token_scope, ()):
                 return _result(message.get("id"), _tool_error("Este token não pode usar essa ferramenta (escopo do token)."))
@@ -229,6 +237,10 @@ async def mcp_endpoint(request: Request, db: Session = Depends(get_db)):
     try:
         raw_token = auth[7:].strip()
         user = await run_in_threadpool(user_from_token, raw_token, db)
+        request.state.audit_user_id = user.id
+        request.state.audit_login = user.login
+        request.state.audit_source = "mcp"
+        request.state.audit_token_prefix = raw_token[:12] if api_token_service.is_api_token(raw_token) else None
         if api_token_service.is_api_token(raw_token):
             # SG1: escopo do token vale também nas ferramentas diretas (chamar_api já passa pela API protegida).
             request.state.token_scope = await run_in_threadpool(api_token_service.scope_for_raw, db, raw_token)

@@ -63,8 +63,13 @@ def get_current_user(
     db: Session = Depends(get_db),
 ) -> User:
     user = user_from_token(credentials.credentials, db)
+    # Auditoria: quem está agindo e por qual porta (painel ou token de integração).
+    request.state.audit_user_id = user.id
+    request.state.audit_login = user.login
     if api_token_service.is_api_token(credentials.credentials):
         request.state.token_scope = api_token_service.scope_for_raw(db, credentials.credentials)
+        request.state.audit_source = "token"
+        request.state.audit_token_prefix = credentials.credentials[:12]
     return user
 
 
@@ -143,7 +148,7 @@ def module_permission_guard(request: Request, current_user: User = Depends(get_c
 # SG1: áreas que um token "operate" nunca alcança (administração de acesso e configuração).
 SCOPED_BLOCKED_PREFIXES = (
     "/users", "/profiles", "/permissions", "/api-tokens", "/settings", "/maintenance",
-    "/credentials", "/env-variables", "/worker",
+    "/credentials", "/env-variables", "/worker", "/audit",
 )
 
 

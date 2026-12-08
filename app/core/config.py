@@ -77,6 +77,8 @@ class Settings(BaseSettings):
     # Ligado: erro de negócio/validação não retenta; o atraso dobra a cada tentativa (teto de 30 min) e a nova tentativa
     # prefere outra máquina livre da automação.
     smart_retry: bool = Field(False, alias="SMART_RETRY")
+    # Auditoria automática de alterações (tabela audit_events). Ligada; AUDIT_EVENTS_ENABLED=false desliga.
+    audit_events_enabled: bool = Field(True, alias="AUDIT_EVENTS_ENABLED")
     # ES5: espera máxima por um lock no SQL Server (ms) em cada conexão; 0 = como sempre foi (espera sem limite).
     db_lock_timeout_ms: int = Field(0, alias="DB_LOCK_TIMEOUT_MS")
     # SG1: teto de validade (dias) para tokens de integração NOVOS; 0 = sem teto (como sempre foi).
