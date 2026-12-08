@@ -48,7 +48,15 @@ Alternativa sem Docker: um banco de teste que o DBA criar, com as mesmas variáv
 - as 13 migrações pendentes aplicaram sem erro; `audit_events.detail` ficou `varchar(max)`; os 4 índices foram criados;
 - gravação, lista com todos os filtros, CSV e as 4 rotas `/ops` funcionaram;
 - API completa no ar contra esse banco: 55 rotas GET de listagem sem nenhum erro 5xx; criar e apagar item gravou o nome na auditoria; 60 criações em paralelo geraram exatamente 60 registros de auditoria, sem perda;
-- **não coberto:** volume e dados reais da produção (tempo das migrações em tabelas grandes) e as telas do front contra esse banco (o front é o mesmo; só a API muda).
+- **não coberto nesse teste:** volume e dados reais da produção e as telas do front contra esse banco (o front é o mesmo; só a API muda). O teste com dados reais está logo abaixo.
+
+**Resultado de 08/12/2026 com uma cópia dos dados reais da produção (somente leitura na produção):**
+- Cópia do schema `orkaflow` para o container local: 41 tabelas, 1.018.585 linhas, na revisão `d3f5a7b9c1e2` (a de hoje na produção). `task_logs` veio só com as 500 mil linhas mais recentes (na produção são cerca de 18,5 milhões); anexos (arquivos) não foram copiados.
+- As 12 migrações pendentes aplicaram sem erro, uma a uma, em **cerca de 64 segundos no total**. A mais lenta foi a do índice único filtrado da fila (11 s, a tabela é nova e vazia); as demais levaram de 3 a 9 s. Nenhuma migração mexe nas tabelas grandes (`task_logs`, `tasks`), só cria tabelas e índices novos, por isso o tempo não cresce com as 18 milhões de linhas.
+- API no ar contra essa cópia: 55 rotas GET de listagem, 0 erros 5xx. As mais lentas: automation-health 3,0 s, dashboard/hourly-load 1,8 s, dashboard/overview 1,7 s, runners/overview 1,5 s; as demais abaixo de 1,3 s (container local, com 500 mil linhas de log).
+- Auditoria funcionando com dados reais: criar e apagar gravou os registros, filtros e CSV responderam, contadores de `/ops/status` sem perdas.
+- **Descoberta, já existia antes desta entrega:** na produção `task_telemetries.exit_code` é `bigint` (há 5 linhas com código de saída do Windows 3221225786), mas o modelo declara `Integer`. Não afeta o que vai ser publicado; vale alinhar o modelo depois.
+- **Ainda não coberto:** as telas do front contra esse banco e a lentidão com o volume completo de `task_logs` (18,5 milhões).
 
 ## Parte 3 — conferência manual no ambiente de teste (30 minutos)
 
