@@ -30,6 +30,38 @@ Use `--solicitante "Nome"` só quando outra pessoa pediu aquilo. Depois faça o 
 
 ---
 
+## v3.9.9.0 · Melhoria · 2026-12-08 20:59
+
+**Telemetria do Claude Code: rota de recebimento e resumo do consumo de tokens**
+
+- **Commits:** backend `5800d65`
+
+**Problema:** Não havia como medir quanto cada analista e cada projeto consome do Claude Code, nem onde dá para economizar.
+
+**Solução:** O Claude Code de cada máquina passa a enviar a telemetria (só números, sem texto de conversa) para uma rota própria do Regente, que grava o consumo por pessoa, projeto e modelo e entrega um resumo para a tela AI Usage. A rota só funciona com um token de envio definido no servidor.
+
+<details>
+<summary>Arquivos alterados (14)</summary>
+
+- `A` backend · `alembic/versions/b9d1f3a5c7e8_ai_usage_telemetria.py`
+- `M` backend · `app/api/router.py`
+- `A` backend · `app/api/v1/ai_usage.py`
+- `A` backend · `app/api/v1/telemetry_ingest.py`
+- `M` backend · `app/core/config.py`
+- `M` backend · `app/integration/api_guide.py`
+- `M` backend · `app/models/__init__.py`
+- `A` backend · `app/models/ai_usage.py`
+- `A` backend · `app/schemas/ai_usage.py`
+- `A` backend · `app/services/ai_usage_service.py`
+- `A` backend · `app/services/telemetry_ingest_service.py`
+- `M` backend · `docs/INTEGRACAO_TELEMETRIA_CLAUDE.md`
+- `M` backend · `scripts/validar_sql_server.py`
+- `A` backend · `tests/test_telemetry_ingest.py`
+
+</details>
+
+---
+
 ## v3.9.8.0 · Melhoria · 2026-12-01 21:17
 
 **Tasks de teste/desenvolvimento: ficam na lista de Tasks, mas fora do dashboard, dos alertas e das estatísticas de erro**
