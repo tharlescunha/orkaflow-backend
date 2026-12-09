@@ -30,6 +30,26 @@ Use `--solicitante "Nome"` só quando outra pessoa pediu aquilo. Depois faça o 
 
 ---
 
+## v3.9.9.1 · Correção · 2026-12-08 21:41
+
+**Layout: some a rolagem horizontal e a área vazia embaixo das telas**
+
+- **Commits:** frontend `c782e7b`
+
+**Problema:** Em todas as telas aparecia uma barra de rolagem horizontal e a página crescia com uma faixa vazia embaixo, o que subia o menu e bagunçava o layout.
+
+**Solução:** A largura do painel deixou de usar a largura da janela com a barra de rolagem (que sempre passava do espaço útil) e os textos de leitura de tela do menu ficaram contidos nele. A rolagem agora existe só dentro do menu e do conteúdo.
+
+<details>
+<summary>Arquivos alterados (2)</summary>
+
+- `M` frontend · `src/components/layout/app-shell.tsx`
+- `M` frontend · `src/components/layout/app-sidebar.tsx`
+
+</details>
+
+---
+
 ## v3.9.9.0 · Melhoria · 2026-12-08 20:59
 
 **Telemetria do Claude Code: rota de recebimento e resumo do consumo de tokens**
