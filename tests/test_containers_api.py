@@ -90,3 +90,59 @@ class ContainerServiceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StopContainerTests(unittest.TestCase):
+    def setUp(self):
+        from app.api.v1 import containers as api
+        from app.core.exceptions import NotFoundException, ValidationException
+        from app.models.audit_log import AuditLog
+
+        self.api, self.NotFound, self.Invalid, self.AuditLog = api, NotFoundException, ValidationException, AuditLog
+        self.f = Fixture()
+        self.db = self.f.db
+        self.runner = self.f.runner()
+        self.svc = ContainerService(self.db)
+
+    def tearDown(self):
+        self.db.close()
+
+    def _container(self, status):
+        auto, version = self.f.automation(runners=[self.runner])
+        task = self.f.task(auto, version, status, runner=self.runner)
+        self.svc.report(self.runner, [item("c1", task_id=task.id)], replace=False)
+        self.db.commit()
+        return self.db.query(RunnerContainer).one(), task
+
+    def test_stop_requests_the_task_stop_and_audits(self):
+        from app.models.task import TaskStatus
+
+        row, task = self._container(TaskStatus.RUNNING)
+        result = self.api.stop_container(row.id, self.db, self.f.user)
+        self.assertTrue(result.requested)
+        self.db.refresh(task)
+        self.assertEqual(task.status, TaskStatus.STOP_REQUESTED)
+        self.assertEqual(self.db.query(self.AuditLog).filter_by(entity_name="container", action="stop").count(), 1)
+        # o worker continua avisando "running": a tela mostra "parando" pela task
+        self.assertEqual(self.svc.list()["items"][0]["effective_state"], "stopping")
+
+    def test_second_stop_is_a_no_op(self):
+        from app.models.task import TaskStatus
+
+        row, _ = self._container(TaskStatus.RUNNING)
+        self.api.stop_container(row.id, self.db, self.f.user)
+        again = self.api.stop_container(row.id, self.db, self.f.user)
+        self.assertFalse(again.requested)
+
+    def test_orphan_removed_and_missing_are_refused(self):
+        from app.models.task import TaskStatus
+
+        row, _ = self._container(TaskStatus.FINISHED)
+        with self.assertRaises(self.Invalid):
+            self.api.stop_container(row.id, self.db, self.f.user)
+        row.state = "removed"
+        self.db.commit()
+        with self.assertRaises(self.Invalid):
+            self.api.stop_container(row.id, self.db, self.f.user)
+        with self.assertRaises(self.NotFound):
+            self.api.stop_container(99999, self.db, self.f.user)

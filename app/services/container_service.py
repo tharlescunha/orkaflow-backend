@@ -20,6 +20,7 @@ from app.models.runner_container import (
     RunnerContainer,
 )
 from app.models.task import Task
+from app.domain.enums import TaskStatus
 from app.services.task_rules import FINAL_STATUSES
 
 logger = logging.getLogger("orkaflow.containers")
@@ -52,6 +53,9 @@ def effective_state(row: RunnerContainer, task_status, now: datetime) -> str:
     seen = _aware(row.last_seen_at)
     if seen is None or (now - seen).total_seconds() > NO_SIGNAL_AFTER_SECONDS:
         return EFFECTIVE_NO_SIGNAL
+    # Parada pedida pelo painel: o worker segue avisando "running" até destruir; "parando" vem da task.
+    if row.state == CONTAINER_RUNNING and task_status == TaskStatus.STOP_REQUESTED:
+        return CONTAINER_STOPPING
     return row.state
 
 
@@ -130,6 +134,14 @@ class ContainerService:
         return result.rowcount or 0
 
     # ------------------------------------------------------------------ painel
+    def get(self, container_id: int) -> RunnerContainer | None:
+        return self.db.get(RunnerContainer, container_id)
+
+    def task_status(self, row: RunnerContainer):
+        if row.task_id is None:
+            return None
+        return self.db.execute(select(Task.status).where(Task.id == row.task_id)).scalar_one_or_none()
+
     def list(self, *, runner_id: int | None = None, scope: str = "active", limit: int = 100) -> dict:
         """scope: active (não destruídos), removed (destruídos) ou all."""
         now = _now()

@@ -3959,6 +3959,19 @@ GUIDE.update({
                        "running_seconds": 95, "cpu_percent": 42.0, "memory_mb": 180.0}],
         },
     },
+    "POST /api/v1/containers/{container_id}/stop": {
+        "summary": "Pede a parada do container",
+        "description": (
+            "É a parada normal da task do container (`request-stop`): o worker a respeita, destrói o container e "
+            "libera o usuário do pool. Não mata nada à força. 400 se o container já foi destruído ou não tem task "
+            "em execução (órfão: o worker o destrói na próxima partida); repetir devolve `requested=false`. "
+            "Exige a permissão de editar tasks e fica na auditoria.\n\n" + _BEARER
+        ),
+        "example_response": {
+            "requested": True, "message": "Parada solicitada: o worker encerra a task e destrói o container.",
+            "task_id": 4021,
+        },
+    },
     "POST /api/v1/worker/containers/report": {
         "summary": "O worker informa os containers vivos",
         "description": (

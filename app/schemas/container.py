@@ -40,6 +40,12 @@ class ContainerList(OrkaBaseSchema):
     items: list[ContainerRead]
 
 
+class ContainerStopResult(OrkaBaseSchema):
+    requested: bool
+    message: str
+    task_id: int | None = None
+
+
 # ---- worker -------------------------------------------------------------------------------------------------------
 class WorkerContainerItem(OrkaBaseSchema):
     name: str = Field(..., min_length=1, max_length=200)
