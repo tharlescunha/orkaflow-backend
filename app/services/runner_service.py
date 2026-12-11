@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import ConflictException, NotFoundException, ValidationException
 from app.repositories.runner_repository import RunnerRepository
 from app.services.screen_watch import screen_watch
-from app.services.task_rules import MAX_CONCURRENCY_CAP, MIN_CONCURRENCY
+from app.services.task_rules import MIN_CONCURRENCY, concurrency_cap_for
 from app.schemas.runner import RunnerConfigUpdate, RunnerCreate, RunnerRead, RunnerUpdate
 from datetime import UTC, datetime, timedelta
 import logging
@@ -186,10 +186,9 @@ class RunnerService:
         if "max_concurrency" in update_data and update_data["max_concurrency"] is not None:
             if update_data["max_concurrency"] < MIN_CONCURRENCY:
                 raise ValidationException("max_concurrency deve ser maior ou igual a 1.")
-            if update_data["max_concurrency"] > MAX_CONCURRENCY_CAP:
-                raise ValidationException(
-                    f"max_concurrency deve ser menor ou igual a {MAX_CONCURRENCY_CAP}."
-                )
+            cap = concurrency_cap_for(runner)
+            if update_data["max_concurrency"] > cap:
+                raise ValidationException(f"max_concurrency deve ser menor ou igual a {cap}.")
 
         if "polling_interval" in update_data and update_data["polling_interval"] < 5:
             raise ValidationException("polling_interval deve ser maior ou igual a 5.")

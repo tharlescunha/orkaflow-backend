@@ -23,6 +23,7 @@ from app.services.task_rules import (
     EXECUTING_STATUSES,
     MAX_CONCURRENCY_CAP,
     MIN_CONCURRENCY,
+    concurrency_cap_for,
     MODE_BACKGROUND,
     MODE_FOREGROUND,
     normalize_mode,
@@ -38,17 +39,17 @@ def is_background_condition():
     return func.lower(func.coalesce(Bot.execution_mode, "")) != MODE_FOREGROUND
 
 
-def clamp_concurrency(value) -> int:
+def clamp_concurrency(value, cap: int = MAX_CONCURRENCY_CAP) -> int:
     try:
         number = int(value)
     except (TypeError, ValueError):
         number = MIN_CONCURRENCY
-    return max(MIN_CONCURRENCY, min(MAX_CONCURRENCY_CAP, number))
+    return max(MIN_CONCURRENCY, min(cap, number))
 
 
 def runner_max_concurrency(runner) -> int:
     config = getattr(runner, "config", None)
-    return clamp_concurrency(getattr(config, "max_concurrency", MIN_CONCURRENCY))
+    return clamp_concurrency(getattr(config, "max_concurrency", MIN_CONCURRENCY), concurrency_cap_for(runner))
 
 
 def normalize_host(host_name: str | None) -> str | None:

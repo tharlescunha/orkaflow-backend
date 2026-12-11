@@ -146,3 +146,38 @@ class StopContainerTests(unittest.TestCase):
             self.api.stop_container(row.id, self.db, self.f.user)
         with self.assertRaises(self.NotFound):
             self.api.stop_container(99999, self.db, self.f.user)
+
+
+class LinuxConcurrencyCapTests(unittest.TestCase):
+    def test_cap_is_20_for_linux_and_5_otherwise(self):
+        from types import SimpleNamespace
+
+        from app.services.task_rules import concurrency_cap_for
+
+        self.assertEqual(concurrency_cap_for(SimpleNamespace(os_name="Linux")), 20)
+        self.assertEqual(concurrency_cap_for(SimpleNamespace(os_name="Ubuntu linux 24.04")), 20)
+        self.assertEqual(concurrency_cap_for(SimpleNamespace(os_name="Windows")), 5)
+        self.assertEqual(concurrency_cap_for(SimpleNamespace(os_name=None)), 5)
+
+    def test_capacity_uses_the_runner_cap_and_config_validation_follows_it(self):
+        from app.core.exceptions import ValidationException
+        from app.schemas.runner import RunnerConfigUpdate
+        from app.services.capacity_service import runner_max_concurrency
+        from app.services.runner_service import RunnerService
+
+        f = Fixture()
+        try:
+            linux, windows = f.runner("lin"), f.runner("win")
+            linux.os_name, windows.os_name = "Linux", "Windows 11"
+            for r in (linux, windows):
+                r.config.max_concurrency = 15
+            self.assertEqual(runner_max_concurrency(linux), 15)
+            self.assertEqual(runner_max_concurrency(windows), 5)
+            svc = RunnerService(f.db)
+            svc.update_config(linux.id, RunnerConfigUpdate(max_concurrency=20))
+            with self.assertRaises(ValidationException):
+                svc.update_config(linux.id, RunnerConfigUpdate(max_concurrency=21))
+            with self.assertRaises(ValidationException):
+                svc.update_config(windows.id, RunnerConfigUpdate(max_concurrency=6))
+        finally:
+            f.db.close()

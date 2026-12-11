@@ -23,6 +23,14 @@ RUNNER_OFFLINE_AFTER_SECONDS = 180
 # Limites de concorrência por runner (tasks BACKGROUND simultâneas).
 MIN_CONCURRENCY = 1
 MAX_CONCURRENCY_CAP = 5
+# Servidor Linux (modo container): sem tela compartilhada, o limite é de CPU/memória do servidor, não de foco.
+LINUX_CONCURRENCY_CAP = 20
+
+
+def concurrency_cap_for(runner) -> int:
+    """Teto de tasks BACKGROUND simultâneas do runner: 20 em Linux, 5 nas demais máquinas (Windows com tela)."""
+    os_name = str(getattr(runner, "os_name", "") or "").lower()
+    return LINUX_CONCURRENCY_CAP if "linux" in os_name else MAX_CONCURRENCY_CAP
 
 MODE_BACKGROUND = "background"
 MODE_FOREGROUND = "foreground"
