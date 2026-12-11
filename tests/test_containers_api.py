@@ -57,6 +57,18 @@ class ContainerServiceTests(unittest.TestCase):
         self.assertEqual(row["automation_id"], auto.id)
         self.assertEqual(row["effective_state"], "running")
 
+    def test_shows_bot_version_and_short_commit(self):
+        auto, version = self.f.automation()
+        version.commit_hash = "0123456789abcdef0123456789abcdef01234567"
+        self.f.db.commit()
+        task = self.f.task(auto, version, runner=self.runner)
+        self.svc.report(self.runner, [item("a", task_id=task.id), item("b")], replace=False)
+        rows = {r["name"]: r for r in self.svc.list()["items"]}
+        self.assertEqual(rows["a"]["bot_version"], "1")
+        self.assertEqual(rows["a"]["bot_commit"], "0123456789ab")
+        self.assertIsNone(rows["b"]["bot_version"])  # container sem task: sem versão, sem erro
+        self.assertIsNone(rows["b"]["bot_commit"])
+
     def test_no_signal_is_derived_from_last_seen(self):
         self.svc.report(self.runner, [item("a")], replace=False)
         row = self.db.query(RunnerContainer).one()

@@ -12,6 +12,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.models.automation import Automation
+from app.models.bot_version import BotVersion
 from app.models.runner import Runner
 from app.models.runner_container import (
     CONTAINER_REMOVED,
@@ -146,10 +147,12 @@ class ContainerService:
         """scope: active (não destruídos), removed (destruídos) ou all."""
         now = _now()
         stmt = (
-            select(RunnerContainer, Runner.name, Task.status, Task.automation_id, Automation.name)
+            select(RunnerContainer, Runner.name, Task.status, Task.automation_id, Automation.name,
+                   BotVersion.version, BotVersion.commit_hash)
             .join(Runner, Runner.id == RunnerContainer.runner_id)
             .outerjoin(Task, Task.id == RunnerContainer.task_id)
             .outerjoin(Automation, Automation.id == Task.automation_id)
+            .outerjoin(BotVersion, BotVersion.id == Task.bot_version_id)
         )
         if runner_id is not None:
             stmt = stmt.where(RunnerContainer.runner_id == runner_id)
@@ -161,7 +164,7 @@ class ContainerService:
 
         items = []
         summary = {"running": 0, "stopping": 0, "no_signal": 0, "orphan": 0}
-        for row, runner_name, task_status, automation_id, automation_name in self.db.execute(stmt).all():
+        for row, runner_name, task_status, automation_id, automation_name, bot_version, bot_commit in self.db.execute(stmt).all():
             effective = effective_state(row, task_status, now)
             if effective in summary:
                 summary[effective] += 1
@@ -176,6 +179,8 @@ class ContainerService:
                     "task_status": getattr(task_status, "value", task_status),
                     "automation_id": automation_id,
                     "automation_name": automation_name,
+                    "bot_version": bot_version,
+                    "bot_commit": (bot_commit or None) and bot_commit[:12],
                     "name": row.name,
                     "image": row.image,
                     "state": row.state,

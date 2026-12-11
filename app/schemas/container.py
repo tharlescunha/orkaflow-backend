@@ -14,6 +14,9 @@ class ContainerRead(OrkaBaseSchema):
     task_status: str | None = None
     automation_id: int | None = None
     automation_name: str | None = None
+    # Versão do robô que a task executa (a imagem do container é construída a partir do commit dela).
+    bot_version: str | None = None
+    bot_commit: str | None = None
     name: str
     image: str | None = None
     # O que o worker disse: running | stopping | removed.
