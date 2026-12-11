@@ -117,6 +117,9 @@ class Settings(BaseSettings):
     # registra aviso. Ligar depois de conferir nos logs que ninguém mais cai nesse caminho.
     credentials_require_task: bool = Field(False, alias="CREDENTIALS_REQUIRE_TASK")
 
+    # Pool de credenciais por sistema (modo container). Desligado = tudo como antes (credencial fixa por máquina).
+    credential_pool_enabled: bool = Field(False, alias="CREDENTIAL_POOL_ENABLED")
+
     # S6: CSP frame-ancestors (origens do painel) e HSTS (só em resposta HTTPS). Desligado = nada muda.
     security_headers_strict: bool = Field(False, alias="SECURITY_HEADERS_STRICT")
 

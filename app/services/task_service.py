@@ -840,5 +840,9 @@ class TaskService:
         if task.status in FINAL_STATUSES:
             self._release_after_final(task)
         self.db.commit()
+        if task.status in FINAL_STATUSES:
+            from app.services.credential_pool_service import release_leases_after_final
+
+            release_leases_after_final(self.db, task.id)
         return task
 

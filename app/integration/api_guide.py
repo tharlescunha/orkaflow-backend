@@ -3844,3 +3844,106 @@ GUIDE.update({
 
 TAG_GUIDE.setdefault("Telemetry", "Recebimento da telemetria do Claude Code (consumo de tokens do time).")
 TAG_GUIDE.setdefault("AI Usage", "Totais do consumo do Claude Code recebido pela telemetria.")
+
+GUIDE.update({
+    "GET /api/v1/credential-pools/": {
+        "summary": "Lista os pools de credenciais",
+        "description": (
+            "Pool = grupo de credenciais de um sistema (ex.: SAP Fiori) de onde o robô em container recebe "
+            "**uma credencial livre**. Cada item traz a contagem: `free` (livres), `active` (em uso), "
+            "`releasing` (em liberação, aguardando confirmar que o container morreu) e `unavailable` "
+            "(inativas ou com problema de senha/bloqueio). Nenhum segredo vem aqui.\n\n" + _BEARER
+        ),
+        "example_response": [{
+            "id": 1, "name": "sap-fiori", "system": "SAP Fiori", "repository_id": 3, "active": True,
+            "lease_ttl_seconds": 1800, "release_grace_seconds": 120,
+            "counts": {"free": 2, "active": 1, "releasing": 0, "unavailable": 0},
+        }],
+    },
+    "POST /api/v1/credential-pools/": {
+        "summary": "Cria um pool de credenciais",
+        "description": (
+            "Exige a permissão `credentials/edit`. `name` é único. `lease_ttl_seconds` (60 a 86400) é o prazo da "
+            "posse, renovado por progresso do robô; `release_grace_seconds` (10 a 3600) é quanto o Regente espera a "
+            "confirmação do worker quando é ele quem encerra a task. 400 se o nome já existe. Fica na auditoria.\n\n"
+            + _BEARER
+        ),
+        "example_request": {"name": "sap-fiori", "system": "SAP Fiori", "repository_id": 3},
+        "example_response": {"id": 1, "name": "sap-fiori", "system": "SAP Fiori", "repository_id": 3, "active": True},
+    },
+    "GET /api/v1/credential-pools/{pool_id}": {
+        "summary": "Detalhe do pool: quem está com quem",
+        "description": (
+            "Os membros em ordem de prioridade (maior primeiro), com o estado de cada um (`free`, `active` ou "
+            "`releasing`), a task e a máquina que está com ele, desde quando e até quando vale a posse. 404 se o "
+            "pool não existe.\n\n" + _BEARER
+        ),
+        "example_response": {
+            "id": 1, "name": "sap-fiori", "counts": {"free": 1, "active": 1, "releasing": 0, "unavailable": 0},
+            "members": [{"credential_id": 7, "label": "robo.sap.01", "state": "active", "task_id": 4021, "priority": 10}],
+        },
+    },
+    "PUT /api/v1/credential-pools/{pool_id}": {
+        "summary": "Altera o pool",
+        "description": "Nome, sistema, ativo e os dois prazos. Pool inativo não entrega credencial. Auditado.\n\n"
+        + _BEARER,
+        "example_request": {"active": False},
+    },
+    "PUT /api/v1/credential-pools/{pool_id}/members/{credential_id}": {
+        "summary": "Põe uma credencial no pool (ou muda a prioridade)",
+        "description": (
+            "A credencial precisa ser do mesmo repositório do pool (400 se não). `priority` maior sai primeiro. "
+            "Devolve o detalhe do pool. Auditado.\n\n" + _BEARER
+        ),
+        "example_request": {"priority": 10},
+    },
+    "DELETE /api/v1/credential-pools/{pool_id}/members/{credential_id}": {
+        "summary": "Tira a credencial do sorteio",
+        "description": (
+            "Não apaga: desativa o membro. Uma posse em andamento continua valendo até a task terminar. "
+            "404 se a credencial não é membro. Auditado.\n\n" + _BEARER
+        ),
+    },
+    "POST /api/v1/credential-pools/{pool_id}/credentials/{credential_id}/release": {
+        "summary": "Libera o usuário manualmente",
+        "description": (
+            "Use só com o container **comprovadamente parado**: liberar um usuário ainda em uso deixa dois robôs "
+            "com a mesma sessão. `released=false` se já estava livre. 404 se a credencial não é membro. "
+            "Fica na auditoria.\n\n" + _BEARER
+        ),
+        "example_response": {"released": True},
+    },
+    "POST /api/v1/worker/credential-pools/acquire": {
+        "summary": "Pede uma credencial livre do pool",
+        "description": (
+            _WORKER + "Informe `pool_id` ou `system`. Reserva a credencial de maior prioridade que esteja livre, ativa "
+            "e sem problema de senha, e devolve só o id: o valor sai depois por `/worker/credentials/{id}/resolve`, "
+            "que passa a exigir a posse. `found=false` = nenhum usuário livre agora (tentar de novo depois, sem "
+            "segurar nada). 400 se o pool está desligado (flag `CREDENTIAL_POOL_ENABLED`); 403 se a task não é "
+            "desta máquina, já terminou ou o pool é de outro repositório." + _WORKER_AUTH_ERRORS
+        ),
+        "example_request": {
+            "uuid": "6f1c2a9e-0000-4000-8000-000000000005", "token": "token-do-runner-exemplo",
+            "task_id": 4021, "system": "SAP Fiori",
+        },
+        "example_response": {"found": True, "credential_id": 7, "pool_id": 1, "expires_at": "2026-12-11T18:30:00Z"},
+    },
+    "POST /api/v1/worker/credential-pools/tasks/{task_id}/renew": {
+        "summary": "Renova a posse da credencial (progresso real)",
+        "description": _WORKER + "Estende o prazo das posses ativas da task. Devolve quantas renovou." + _WORKER_AUTH_ERRORS,
+        "example_request": {"uuid": "6f1c2a9e-0000-4000-8000-000000000005", "token": "token-do-runner-exemplo"},
+        "example_response": {"changed": 1},
+    },
+    "POST /api/v1/worker/credential-pools/tasks/{task_id}/released": {
+        "summary": "Confirma que o container da task foi destruído",
+        "description": (
+            _WORKER + "Só depois dessa confirmação o usuário volta a ficar livre na hora; sem ela, a posse passa por "
+            "\"liberando\" até o prazo. Seguro repetir." + _WORKER_AUTH_ERRORS
+        ),
+        "example_request": {"uuid": "6f1c2a9e-0000-4000-8000-000000000005", "token": "token-do-runner-exemplo"},
+        "example_response": {"changed": 1},
+    },
+})
+
+TAG_GUIDE.setdefault("Credential Pools", "Pools de credenciais por sistema (modo container): cadastro, quem está com quem e liberação.")
+TAG_GUIDE.setdefault("Worker Credential Pools", "Rotas do worker para pedir, renovar e confirmar a liberação de credenciais do pool.")

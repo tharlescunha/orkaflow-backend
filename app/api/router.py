@@ -19,6 +19,7 @@ from app.api.v1.schedules import router as schedules_router
 from app.api.v1.tasks import router as tasks_router
 from app.api.v1.task_logs import router as task_logs_router
 from app.api.v1.task_errors import router as task_errors_router
+from app.api.v1.credential_pools import router as credential_pools_router
 from app.api.v1.credentials import router as credentials_router
 from app.api.v1.access_releases import router as access_releases_router
 from app.api.v1.releases import public_router as releases_public_router
@@ -35,6 +36,7 @@ from app.api.v1.worker_tasks import router as worker_tasks_router
 from app.api.v1.worker_logs import router as worker_logs_router
 from app.api.v1.worker_errors import router as worker_errors_router
 from app.api.v1.worker_sync import router as worker_sync_router
+from app.api.v1.worker_credential_pools import router as worker_credential_pools_router
 from app.api.v1.worker_credentials import router as worker_credentials_router
 
 from app.api.v1.profiles import router as profiles_router
@@ -92,6 +94,7 @@ protected_router.include_router(tasks_router)
 protected_router.include_router(task_logs_router)
 protected_router.include_router(task_errors_router)
 protected_router.include_router(credentials_router)
+protected_router.include_router(credential_pools_router)
 protected_router.include_router(access_releases_router)
 protected_router.include_router(releases_router)
 protected_router.include_router(dashboard_router)
@@ -121,6 +124,7 @@ worker_router.include_router(worker_logs_router)
 worker_router.include_router(worker_errors_router)
 worker_router.include_router(worker_sync_router)
 worker_router.include_router(worker_credentials_router)
+worker_router.include_router(worker_credential_pools_router)
 worker_router.include_router(worker_telemetry_router)
 worker_router.include_router(worker_parameters_router)
 

@@ -208,6 +208,14 @@ def _sweep_queue_orphans(db, logger):
         logger.exception("Falha na varredura da fila de entrada")
 
 
+def _sweep_credential_leases(db, logger):
+    from app.services.credential_pool_service import sweep_leases
+
+    counts = sweep_leases(db)
+    if counts["freed"] or counts["releasing"]:
+        logger.info("pool de credenciais: liberadas=%s em_liberacao=%s", counts["freed"], counts["releasing"])
+
+
 # F1/F2: alertas operacionais (task parada na fila, agendamento que não rodou, credencial a vencer). Sem regra de evento
 # ativa nada é enviado; erro nunca derruba o ciclo.
 OPS_ALERT_INTERVAL_SECONDS = 300
@@ -292,6 +300,7 @@ def _cycle(db, logger):
         )
 
     _sweep_queue_orphans(db, logger)
+    _sweep_credential_leases(db, logger)
     _ops_alerts(db, logger)
     _auto_protections(db, logger)
 

@@ -1082,6 +1082,10 @@ class WorkerService:
 
         self._refresh_runner_status(runner, reason="task_finalizada" if is_final else "task_progress")
         self.db.commit()
+        if is_final:
+            from app.services.credential_pool_service import release_leases_after_final
+
+            release_leases_after_final(self.db, task.id)
         return task
 
     def finish_task(self, task_id: int, payload):
@@ -1136,9 +1140,11 @@ class WorkerService:
         event_service.enqueue_for_task(self.db, task)
 
         self.db.commit()
+        from app.services.credential_pool_service import release_leases_after_final
         from app.services.queue_service import QueueService
 
         QueueService(self.db).release_task_items(task.id, finished_ok=payload.status == TaskStatus.FINISHED)
+        release_leases_after_final(self.db, task.id)
         return task
 
     def create_task_log(self, task_id: int, payload) -> WorkerTaskLogResponse:
@@ -1300,6 +1306,13 @@ class WorkerService:
                 "Worker do runner %s resolveu a credencial %s sem informar a task (worker antigo).",
                 runner.id, credential.id,
             )
+        # Pool de credenciais (flag): credencial de pool só sai para a task que tem a posse ativa dela (fencing).
+        if task_id is not None and get_settings().credential_pool_enabled:
+            from app.services.credential_pool_service import CredentialPoolService
+
+            pool_service = CredentialPoolService(self.db)
+            if pool_service.pool_ids_of_credential(credential.id) and not pool_service.holds(task_id, credential.id):
+                raise ForbiddenException("Esta credencial é de um pool e esta task não tem a posse dela.")
         # Trilha: quem recebeu qual credencial (nunca o valor).
         logger.info("Credencial %s liberada | runner=%s task=%s", credential.id, runner.id, task_id)
 
@@ -1320,6 +1333,67 @@ class WorkerService:
         return {
             "dados_acesso": resolved_items,
         }
+
+    # ------------------------------------------------------------------ pool de credenciais (modo container)
+    def _pool_service(self):
+        from app.services.credential_pool_service import CredentialPoolService
+
+        if not get_settings().credential_pool_enabled:
+            raise ValidationException("O pool de credenciais está desligado.")
+        return CredentialPoolService(self.db)
+
+    def acquire_pool_credential(self, payload) -> dict:
+        """Reserva uma credencial livre do pool para a task (por pool ou por sistema). `found=false` = sem usuário livre
+        agora: o worker espera e tenta de novo, sem segurar nada."""
+        runner = self._authenticate_runner(payload.uuid, payload.token)
+        pools = self._pool_service()
+        task = self.task_repository.get_by_id(payload.task_id)
+        self._validate_task_runner_ownership(task, runner)
+        if task.status in (
+            TaskStatus.FINISHED, TaskStatus.ERROR, TaskStatus.TIMEOUT, TaskStatus.FORCED_STOP, TaskStatus.CANCELED
+        ):
+            raise ForbiddenException("A task informada já terminou.")
+        automation = task.automation or self.task_repository.get_automation_by_id(task.automation_id)
+
+        if payload.pool_id is not None:
+            pool = pools.get_pool(payload.pool_id)
+        elif payload.system:
+            pool = pools.find_pool_for_system(automation.repository_id, payload.system)
+        else:
+            raise ValidationException("Informe o pool ou o sistema.")
+        if pool is None or not pool.active:
+            raise NotFoundException("Pool de credenciais não encontrado.")
+        if automation is not None and automation.repository_id != pool.repository_id:
+            raise ForbiddenException("O pool é de outro repositório e não pode ser usado por esta automação.")
+
+        credential_id = pools.acquire(
+            pool.id, task_id=task.id, runner_id=runner.id, holder=f"runner {runner.id} / task {task.id}"
+        )
+        self.db.commit()
+        if credential_id is None:
+            return {"found": False, "credential_id": None, "pool_id": pool.id, "expires_at": None}
+        logger.info("Pool %s: credencial %s reservada | runner=%s task=%s", pool.id, credential_id, runner.id, task.id)
+        return {
+            "found": True, "credential_id": credential_id, "pool_id": pool.id,
+            "expires_at": pools.lease_expires_at(credential_id),
+        }
+
+    def renew_pool_leases(self, task_id: int, payload) -> dict:
+        runner = self._authenticate_runner(payload.uuid, payload.token)
+        pools = self._pool_service()
+        self._validate_task_runner_ownership(self.task_repository.get_by_id(task_id), runner)
+        changed = pools.renew(task_id)
+        self.db.commit()
+        return {"changed": changed}
+
+    def confirm_pool_release(self, task_id: int, payload) -> dict:
+        """O worker confirma que o container da task foi DESTRUÍDO: só aí o usuário volta a ficar livre na hora."""
+        runner = self._authenticate_runner(payload.uuid, payload.token)
+        pools = self._pool_service()
+        self._validate_task_runner_ownership(self.task_repository.get_by_id(task_id), runner)
+        changed = pools.release_for_task(task_id, container_confirmed=True)
+        self.db.commit()
+        return {"changed": changed}
 
     def report_credential_alert(self, task_id: int, payload):
         """Robô avisou (via worker) que a credencial não serve mais: marca, pausa agendamentos, bloqueia."""

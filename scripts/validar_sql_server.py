@@ -30,7 +30,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-NEW_RANGE = "e6a8c0d2f4b7:b9d1f3a5c7e8"  # migrações ainda não publicadas (a produção já tem tudo até e6a8c0d2f4b7, publicado em 08/12/2026)
+NEW_RANGE = "e6a8c0d2f4b7:c1e3a5b7d9f2"  # migrações ainda não publicadas (a produção já tem tudo até e6a8c0d2f4b7, publicado em 08/12/2026)
 MARK = "validacao-sql-server"
 errors: list[str] = []
 
@@ -129,6 +129,29 @@ def check_compiled_queries() -> None:
         ).order_by(AuditEvent.id.desc()).offset(50).limit(50),
         "contagem": svc._apply_filters(select(func.count()).select_from(AuditEvent), status="ok", text="x"),
     }
+    # Pool de credenciais: candidatos da reserva e o CAS da posse (UPDATE condicional).
+    from sqlalchemy import update
+
+    from app.models.credential import Credential
+    from app.models.credential_pool import CredentialLease, CredentialPoolMember
+    from app.services.credential_pool_service import UNUSABLE_STATUSES
+
+    cases["pool: candidatos da reserva"] = (
+        select(CredentialPoolMember.credential_id)
+        .join(Credential, Credential.id == CredentialPoolMember.credential_id)
+        .where(
+            CredentialPoolMember.pool_id == 1,
+            CredentialPoolMember.active == True,  # noqa: E712
+            Credential.active == True,  # noqa: E712
+            Credential.status.not_in(UNUSABLE_STATUSES),
+        )
+        .order_by(CredentialPoolMember.priority.desc(), CredentialPoolMember.credential_id.asc())
+    )
+    cases["pool: CAS da posse"] = (
+        update(CredentialLease)
+        .where(CredentialLease.credential_id == 1, CredentialLease.state == "free")
+        .values(state="active", task_id=1, runner_id=1)
+    )
     for name, query in cases.items():
         try:
             sql = str(query.compile(dialect=dialect, compile_kwargs={"literal_binds": True}))
