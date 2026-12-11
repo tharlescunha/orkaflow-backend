@@ -34,16 +34,44 @@ class AutomationTriggerService:
         o fechamento da task (antes um erro no gatilho desfazia o próprio FINISHED do robô)."""
         if parent_task.status != TaskStatus.FINISHED:
             return []
+        # Os chamadores gravam (commit) o FINISHED ANTES de chamar aqui. Transação própria, sem savepoint: o SQL Server
+        # pode cancelar a transação inteira num erro (ex.: consulta que estoura o tempo), e aí o savepoint some junto.
+        parent_id = parent_task.id
         try:
-            with self.db.begin_nested():
-                return self._create_success_followups(parent_task)
+            created = self._create_success_followups(parent_task)
+            self.db.commit()
+            return created
         except Exception as exc:  # noqa: BLE001
-            logger.exception("Gatilho de sucesso falhou para task #%s", parent_task.id)
+            detail = self._error_detail(exc)
+            logger.exception("Gatilho de sucesso falhou para task #%s: %s", parent_id, detail)
             try:
-                self._log_parent_warning(parent_task, f"Gatilho de sucesso falhou e foi ignorado: {exc}")
+                self.db.rollback()
             except Exception:  # noqa: BLE001
-                logger.warning("Nao foi possivel registrar o aviso do gatilho na task #%s", parent_task.id)
+                pass
+            try:
+                self._log_parent_warning(parent_task, f"Gatilho de sucesso falhou e foi ignorado: {detail}")
+                self.db.commit()
+            except Exception:  # noqa: BLE001
+                try:
+                    self.db.rollback()
+                except Exception:  # noqa: BLE001
+                    pass
+                logger.warning("Nao foi possivel registrar o aviso do gatilho na task #%s", parent_id)
             return []
+
+    @staticmethod
+    def _error_detail(exc: BaseException) -> str:
+        """Mensagem com a causa de verdade: num erro de rollback o que importa é o erro que veio antes."""
+        parts = [str(getattr(exc, "orig", None) or exc)]
+        context = exc.__context__
+        depth = 0
+        while context is not None and depth < 3:
+            text = str(getattr(context, "orig", None) or context)
+            if text and text not in parts:
+                parts.append(f"causa: {text}")
+            context = context.__context__
+            depth += 1
+        return " | ".join(parts)[:900]
 
     def _create_success_followups(self, parent_task: Task) -> list[Task]:
 

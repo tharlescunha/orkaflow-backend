@@ -1073,6 +1073,8 @@ class WorkerService:
             # Gatilhos de sucesso (junho/2026): só na primeira transição para FINISHED
             # (estados finais já retornaram antes, em _ignore_transition).
             self._mark_credentials_valid(task)
+            # Grava o FINISHED antes do gatilho: se o gatilho falhar, a task continua finalizada.
+            self.db.commit()
             self.automation_trigger_service.create_success_followups(task)
         if is_final:
             retry_service.schedule_retry_if_applicable(self.db, task)
@@ -1127,6 +1129,8 @@ class WorkerService:
 
         if payload.status == TaskStatus.FINISHED:
             self._mark_credentials_valid(task)
+            # Grava o FINISHED antes do gatilho: se o gatilho falhar, a task continua finalizada.
+            self.db.commit()
             self.automation_trigger_service.create_success_followups(task)
         retry_service.schedule_retry_if_applicable(self.db, task)
         event_service.enqueue_for_task(self.db, task)

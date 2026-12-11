@@ -834,6 +834,8 @@ class TaskService:
                 CredentialHealthService(self.db).mark_valid_from_task(task)
             except Exception:  # noqa: BLE001
                 logger.exception("Falha ao marcar credenciais como válidas para a task %s", task.id)
+            # Grava o FINISHED antes do gatilho: se o gatilho falhar, a task continua finalizada.
+            self.db.commit()
             self.automation_trigger_service.create_success_followups(task)
         if task.status in FINAL_STATUSES:
             self._release_after_final(task)
