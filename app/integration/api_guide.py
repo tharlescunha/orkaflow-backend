@@ -3943,6 +3943,38 @@ GUIDE.update({
         "example_request": {"uuid": "6f1c2a9e-0000-4000-8000-000000000005", "token": "token-do-runner-exemplo"},
         "example_response": {"changed": 1},
     },
+    "GET /api/v1/containers/": {
+        "summary": "Containers de execução (modo container)",
+        "description": (
+            "Os containers que os servidores Linux informaram. `scope`: `active` (padrão, vivos), `removed` (destruídos, "
+            "guardados por 7 dias) ou `all`; `runner_id` filtra por servidor. `effective_state` é o que vale para a "
+            "tela: `running`, `stopping`, `removed`, `no_signal` (o worker calou há mais de 90 s) ou `orphan` (a task "
+            "já terminou e o container continua). `summary` conta os vivos por estado. Nunca devolve segredo, comando "
+            "ou log.\n\n" + _BEARER
+        ),
+        "example_response": {
+            "summary": {"running": 1, "stopping": 0, "no_signal": 0, "orphan": 0},
+            "items": [{"id": 1, "runner_id": 5, "runner_name": "srv-linux-01", "task_id": 4021, "name": "orka-4021",
+                       "image": "localhost/bot-container:1", "state": "running", "effective_state": "running",
+                       "running_seconds": 95, "cpu_percent": 42.0, "memory_mb": 180.0}],
+        },
+    },
+    "POST /api/v1/worker/containers/report": {
+        "summary": "O worker informa os containers vivos",
+        "description": (
+            _WORKER + "Chamado a cada poucos segundos enquanto há container. Só metadado: nome, imagem, task, estado "
+            "(`running`/`stopping`/`removed`), consumo. `replace=true` = a lista é tudo o que vive neste runner "
+            "(usado na partida): o que não vier nela é dado como destruído. A `task_id` só vale se a task é deste "
+            "runner. Seguro repetir; o registro é descartável e o worker segue a execução se falhar."
+            + _WORKER_AUTH_ERRORS
+        ),
+        "example_request": {
+            "uuid": "6f1c2a9e-0000-4000-8000-000000000005", "token": "token-do-runner-exemplo", "replace": False,
+            "containers": [{"name": "orka-4021", "task_id": 4021, "image": "localhost/bot-container:1",
+                            "state": "running", "cpu_percent": 42.0, "memory_mb": 180.0}],
+        },
+        "example_response": {"updated": 1, "removed": 0},
+    },
 })
 
 TAG_GUIDE.setdefault("Credential Pools", "Pools de credenciais por sistema (modo container): cadastro, quem está com quem e liberação.")

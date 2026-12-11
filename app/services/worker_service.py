@@ -1342,6 +1342,18 @@ class WorkerService:
             raise ValidationException("O pool de credenciais está desligado.")
         return CredentialPoolService(self.db)
 
+    def report_containers(self, payload) -> dict:
+        """O worker informa os containers vivos do runner. Só metadado (nome, imagem, task, consumo); falha aberta:
+        se o registro não puder ser gravado, o worker segue a execução normalmente."""
+        from app.services.container_service import ContainerService
+
+        runner = self._authenticate_runner(payload.uuid, payload.token)
+        service = ContainerService(self.db)
+        updated, removed = service.report(runner, payload.containers, replace=payload.replace)
+        service.purge_old()
+        self.db.commit()
+        return {"updated": updated, "removed": removed}
+
     def acquire_pool_credential(self, payload) -> dict:
         """Reserva uma credencial livre do pool para a task (por pool ou por sistema). `found=false` = sem usuário livre
         agora: o worker espera e tenta de novo, sem segurar nada."""

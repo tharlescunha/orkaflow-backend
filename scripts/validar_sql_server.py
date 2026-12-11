@@ -30,7 +30,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-NEW_RANGE = "e6a8c0d2f4b7:c1e3a5b7d9f2"  # migrações ainda não publicadas (a produção já tem tudo até e6a8c0d2f4b7, publicado em 08/12/2026)
+NEW_RANGE = "e6a8c0d2f4b7:d2f4b6c8e0a1"  # migrações ainda não publicadas (a produção já tem tudo até e6a8c0d2f4b7, publicado em 08/12/2026)
 MARK = "validacao-sql-server"
 errors: list[str] = []
 
@@ -151,6 +151,26 @@ def check_compiled_queries() -> None:
         update(CredentialLease)
         .where(CredentialLease.credential_id == 1, CredentialLease.state == "free")
         .values(state="active", task_id=1, runner_id=1)
+    )
+    # Containers de execução: listagem do painel (junções) e limpeza dos destruídos antigos.
+    from sqlalchemy import delete
+
+    from app.models.automation import Automation
+    from app.models.runner import Runner
+    from app.models.runner_container import RunnerContainer
+    from app.models.task import Task
+
+    cases["containers: listagem"] = (
+        select(RunnerContainer, Runner.name, Task.status, Task.automation_id, Automation.name)
+        .join(Runner, Runner.id == RunnerContainer.runner_id)
+        .outerjoin(Task, Task.id == RunnerContainer.task_id)
+        .outerjoin(Automation, Automation.id == Task.automation_id)
+        .where(RunnerContainer.runner_id == 1, RunnerContainer.state.in_(("running", "stopping")))
+        .order_by(RunnerContainer.started_at.desc(), RunnerContainer.id.desc())
+        .limit(100)
+    )
+    cases["containers: limpeza"] = delete(RunnerContainer).where(
+        RunnerContainer.state == "removed", RunnerContainer.removed_at < datetime(2026, 1, 1)
     )
     for name, query in cases.items():
         try:
