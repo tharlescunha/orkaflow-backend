@@ -151,6 +151,57 @@ class CredentialPoolService:
             .order_by(CredentialPool.id.asc())
         ).scalars().first()
 
+    @staticmethod
+    def declared_pool_ref(task) -> int | str | None:
+        """O pool que a automação pede nos parâmetros da task (`dados_acesso.credential_pool`), se pedir.
+
+        Só vale quando não há `credential_id` fixo e há `itens`; é a mesma regra que o worker aplica."""
+        import json
+
+        for param in getattr(task, "parameters", None) or []:
+            raw = getattr(param, "parameter_value", None)
+            if not raw or not isinstance(raw, str) or "credential_pool" not in raw:
+                continue
+            try:
+                parsed = json.loads(raw)
+            except ValueError:
+                continue
+            dados = parsed.get("dados_acesso") if isinstance(parsed, dict) else None
+            if not isinstance(dados, dict):
+                continue
+            ref = dados.get("credential_pool")
+            if ref and not dados.get("credential_id") and isinstance(dados.get("itens"), dict) and dados["itens"]:
+                return ref
+        return None
+
+    def resolve_pool_ref(self, repository_id: int, ref: int | str) -> CredentialPool | None:
+        if isinstance(ref, int) or (isinstance(ref, str) and ref.strip().isdigit()):
+            pool = self.get_pool(int(ref))
+            return pool if pool is not None and pool.active else None
+        return self.find_pool_for_system(repository_id, str(ref))
+
+    def has_free(self, pool_id: int) -> bool:
+        """Leitura (sem reservar): existe usuário utilizável e livre? Serve para não pegar task que ficaria parada."""
+        rows = self.db.execute(
+            select(CredentialPoolMember.credential_id)
+            .join(Credential, Credential.id == CredentialPoolMember.credential_id)
+            .where(
+                CredentialPoolMember.pool_id == pool_id,
+                CredentialPoolMember.active == True,  # noqa: E712
+                Credential.active == True,  # noqa: E712
+                Credential.status.not_in(UNUSABLE_STATUSES),
+            )
+        ).all()
+        if not rows:
+            return False
+        ids = [r[0] for r in rows]
+        busy = self.db.execute(
+            select(CredentialLease.credential_id).where(
+                CredentialLease.credential_id.in_(ids), CredentialLease.state != LEASE_FREE
+            )
+        ).all()
+        return len(busy) < len(ids)
+
     def lease_expires_at(self, credential_id: int) -> datetime | None:
         lease = self.db.execute(
             select(CredentialLease).where(CredentialLease.credential_id == credential_id)

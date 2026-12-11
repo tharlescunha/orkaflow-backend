@@ -61,7 +61,7 @@ from app.services.capacity_service import (
     runner_max_concurrency,
 )
 from app.services.lock_service import LockService
-from app.services.queue_reasons import describe_wait_reason, set_waiting_reason
+from app.services.queue_reasons import WaitReason, describe_wait_reason, set_waiting_reason
 from app.services.screen_watch import screen_watch
 from app.services.task_events import add_task_error, add_task_log
 from app.services.task_rules import (
@@ -809,6 +809,12 @@ class WorkerService:
                     self.db.commit()
                     continue
 
+                pool_reason = self._pool_wait_reason(candidate)
+                if pool_reason is not None:
+                    set_waiting_reason(self.db, candidate, pool_reason, source=TaskLogSource.DISPATCHER)
+                    self.db.commit()
+                    continue
+
                 return {
                     "found": True,
                     "task_id": candidate.id,
@@ -936,6 +942,12 @@ class WorkerService:
             self.db.rollback()
             raise ValidationException("A task já foi assumida por outro runner.")
 
+        # Pool de credenciais (modo container): a reserva do usuário é o ÚLTIMO passo do claim, na mesma transação.
+        # Se não há usuário livre, desfaz tudo (task volta à fila, sem lock nem posse). Sem a flag, nada disso roda.
+        if self._reserve_pool_credential_at_claim(task, runner) is False:
+            self.db.rollback()
+            raise ValidationException("Nenhum usuário livre no pool de credenciais desta automação.")
+
         self.db.refresh(task)
         self._refresh_runner_status(runner, reason="task_claimed")
         self.db.commit()
@@ -945,6 +957,47 @@ class WorkerService:
             "runner_id": runner.id,
             "status": task.status,
         }
+
+    def _task_pool(self, task):
+        """O pool que a task pede, ou None (flag desligada, sem pedido, pool inexistente). Falha aberta: erro aqui
+        nunca impede o fluxo de sempre."""
+        if not get_settings().credential_pool_enabled:
+            return None
+        try:
+            pools = self._pool_service()
+            ref = pools.declared_pool_ref(task)
+            if ref is None:
+                return None
+            automation = task.automation or self.task_repository.get_automation_by_id(task.automation_id)
+            return pools.resolve_pool_ref(automation.repository_id, ref) if automation is not None else None
+        except Exception:  # noqa: BLE001
+            logger.exception("Falha ao identificar o pool da task %s; seguindo sem reserva no claim", task.id)
+            return None
+
+    def _pool_wait_reason(self, task) -> WaitReason | None:
+        """Motivo para NÃO oferecer a task agora: o pool dela não tem usuário livre (evita travar a fila na frente)."""
+        pool = self._task_pool(task)
+        if pool is None:
+            return None
+        try:
+            if self._pool_service().has_free(pool.id):
+                return None
+        except Exception:  # noqa: BLE001
+            logger.exception("Falha ao checar usuários livres do pool %s", pool.id)
+            return None
+        return WaitReason(
+            f"Aguardando usuário livre no pool '{pool.name}' ({pool.system}).", "WAIT_CREDENTIAL_POOL"
+        )
+
+    def _reserve_pool_credential_at_claim(self, task, runner) -> bool | None:
+        """None = a task não usa pool; True = reservou (ou já tinha); False = pool sem usuário livre."""
+        pool = self._task_pool(task)
+        if pool is None:
+            return None
+        credential_id = self._pool_service().acquire(
+            pool.id, task_id=task.id, runner_id=runner.id, holder=f"runner {runner.id} / task {task.id}"
+        )
+        return credential_id is not None
 
     def resolve_task_env(self, task_id: int, payload):
         """Variáveis de ambiente da task (global < bot < automação < máquina) para o worker."""
