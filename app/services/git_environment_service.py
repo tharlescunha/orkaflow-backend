@@ -179,13 +179,24 @@ class GitEnvironmentService:
         }
 
     # ----------------------------------------------------------------- uso
+    def preload_active(self) -> None:
+        """Guarda os ambientes ativos para esta instância: quem resolve muitos links (o sync do worker, 1 por robô)
+        faz 1 consulta em vez de 1 por link. Use só em instância de vida curta (uma requisição)."""
+        self._active_cache = list(self.db.scalars(select(GitEnvironment).where(GitEnvironment.active == True)).all())  # noqa: E712
+
+    def _active_environments(self) -> list[GitEnvironment]:
+        cached = getattr(self, "_active_cache", None)
+        if cached is not None:
+            return cached
+        return list(self.db.scalars(select(GitEnvironment).where(GitEnvironment.active == True)).all())  # noqa: E712
+
     def match(self, url: str | None) -> GitEnvironment | None:
         """Ambiente ativo cujo prefixo casa com o link (o prefixo mais longo ganha)."""
         target = normalize_url_for_match(url)
         if not target:
             return None
         best: GitEnvironment | None = None
-        for env in self.db.scalars(select(GitEnvironment).where(GitEnvironment.active == True)).all():  # noqa: E712
+        for env in self._active_environments():
             prefix = normalize_prefix(env.url_prefix)
             if prefix and target.startswith(prefix) and (best is None or len(prefix) > len(normalize_prefix(best.url_prefix))):
                 best = env

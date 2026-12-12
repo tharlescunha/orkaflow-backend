@@ -587,6 +587,45 @@ class WorkerService:
         if ack and requested is not None and ack == update_request_id(requested):
             runner.worker_update_requested_at = None
 
+    def _latest_versions_for_bots(self, bots: list[Bot]) -> dict[int, BotVersion]:
+        """Mesma regra de `get_latest_bot_version_for_bot` (fixada por Release; senão a ativa mais recente; senão a
+        última criada), para vários robôs de uma vez: 3 consultas no total em vez de até 3 por robô."""
+        if not bots:
+            return {}
+        result: dict[int, BotVersion] = {}
+        bot_ids = [bot.id for bot in bots]
+
+        pinned_ids = {bot.pinned_version_id for bot in bots if bot.pinned_version_id is not None}
+        if pinned_ids:
+            for version in self.db.query(BotVersion).filter(BotVersion.id.in_(pinned_ids)).all():
+                owner = next((bot for bot in bots if bot.pinned_version_id == version.id), None)
+                if owner is not None and version.bot_id == owner.id:
+                    result[owner.id] = version
+
+        pending = [bot_id for bot_id in bot_ids if bot_id not in result]
+        if pending:
+            for version in (
+                self.db.query(BotVersion)
+                .filter(BotVersion.bot_id.in_(pending), BotVersion.is_active == True)  # noqa: E712
+                .order_by(BotVersion.id.desc())
+                .all()
+            ):
+                result.setdefault(version.bot_id, version)
+
+        pending = [bot_id for bot_id in bot_ids if bot_id not in result]
+        if pending:
+            newest_ids = (
+                self.db.query(func.max(BotVersion.id))
+                .filter(BotVersion.bot_id.in_(pending))
+                .group_by(BotVersion.bot_id)
+                .all()
+            )
+            ids = [row[0] for row in newest_ids if row[0] is not None]
+            if ids:
+                for version in self.db.query(BotVersion).filter(BotVersion.id.in_(ids)).all():
+                    result[version.bot_id] = version
+        return result
+
     def sync_runner(self, payload: WorkerSyncRequest) -> WorkerSyncResponse:
         runner = self._authenticate_runner(payload.uuid, payload.token)
 
@@ -607,38 +646,36 @@ class WorkerService:
             else 10
         )
 
-        automation_links = (
-            self.db.query(AutomationRunner)
-            .filter(AutomationRunner.runner_id == runner.id)
+        # Poucas consultas, não uma por robô: a RPA14 tem dezenas de robôs vinculados e cada ida ao Azure SQL custa.
+        # Resultado idêntico ao de antes (mesma ordem dos vínculos, mesma regra de versão).
+        rows = (
+            self.db.query(Automation, Bot)
+            .join(AutomationRunner, AutomationRunner.automation_id == Automation.id)
+            .join(Bot, Bot.id == Automation.bot_id)
+            .filter(
+                AutomationRunner.runner_id == runner.id,
+                Automation.active == True,
+                Bot.active == True,
+            )
+            .order_by(AutomationRunner.id.asc(), Automation.id.asc())
             .all()
         )
 
-        bot_payloads: list[dict] = []
-        git_environments = GitEnvironmentService(self.db)
+        bots_in_order: list[Bot] = []
         added_bot_ids: set[int] = set()
-
-        for link in automation_links:
-            automation = (
-                self.db.query(Automation)
-                .filter(
-                    Automation.id == link.automation_id,
-                    Automation.active == True,
-                )
-                .first()
-            )
-
-            if not automation:
-                continue
-
-            bot = BotRepository.get_by_id(self.db, automation.bot_id)
-            if not bot or not bot.active:
-                continue
-
+        for _automation, bot in rows:
             if bot.id in added_bot_ids:
                 continue
+            added_bot_ids.add(bot.id)
+            bots_in_order.append(bot)
 
-            # Mesma regra de versão usada na criação das tasks (ativa; fallback última).
-            active_version = self.task_repository.get_latest_bot_version_for_bot(bot.id)
+        versions = self._latest_versions_for_bots(bots_in_order)
+        git_environments = GitEnvironmentService(self.db)
+        git_environments.preload_active()
+
+        bot_payloads: list[dict] = []
+        for bot in bots_in_order:
+            active_version = versions.get(bot.id)
             # Link limpo ganha o token do ambiente de Git (Configurações); link com token fica como está.
             clone_url = git_environments.resolve_url(bot.source_url)
 
@@ -670,7 +707,6 @@ class WorkerService:
                     "reads_task_file_arg": bool(getattr(bot, "reads_task_file_arg", True)),
                 }
             )
-            added_bot_ids.add(bot.id)
 
         return WorkerSyncResponse(
             runner_id=runner.id,
