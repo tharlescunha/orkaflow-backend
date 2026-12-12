@@ -30,6 +30,219 @@ Use `--solicitante "Nome"` só quando outra pessoa pediu aquilo. Depois faça o 
 
 ---
 
+## v3.10.2.1 · Correção · 2026-12-12 19:32
+
+**Sync do worker: poucas consultas em vez de uma leva por robô vinculado**
+
+- **Commits:** backend `c393083`
+
+**Problema:** O pedido de sync do worker fazia cerca de 5 consultas ao banco por robô vinculado. Em máquinas com muitos robôs (como a RPA14) passava de 30 s, o worker desistia e o robô novo nem começava a rodar.
+
+**Solução:** O sync passou a buscar vínculos, robôs, versões e ambientes de Git em poucas consultas no total, com a mesma resposta e a mesma regra de versão de antes.
+
+<details>
+<summary>Arquivos alterados (3)</summary>
+
+- `M` backend · `app/services/git_environment_service.py`
+- `M` backend · `app/services/worker_service.py`
+- `A` backend · `tests/test_worker_sync_batched.py`
+
+</details>
+
+---
+
+## v3.10.2.0 · Melhoria · 2026-12-12 16:19
+
+**Containers: tela dividida em abas (Ao vivo, Imagens, Usuários)**
+
+- **Commits:** frontend `04a5a98`
+
+**Problema:** A tela Containers empilhava cinco blocos numa rolagem só, e com 20 containers rodando ficava impossível de ler.
+
+**Solução:** Resumo fixo no topo e três abas guardadas na URL. A aba Ao vivo junta as telas e a lista, com grade (12 por página) ou lista (15), busca, filtros de servidor e estado, e um painel lateral com a tela grande, os dados e o botão Parar. Os pools ficam na aba Usuários.
+
+<details>
+<summary>Arquivos alterados (6)</summary>
+
+- `A` frontend · `src/pages/containers/container-screen.tsx`
+- `D` frontend · `src/pages/containers/container-screens-card.tsx`
+- `A` frontend · `src/pages/containers/container-state.ts`
+- `A` frontend · `src/pages/containers/containers-live.tsx`
+- `M` frontend · `src/pages/containers/containers-page.tsx`
+- `D` frontend · `src/pages/containers/running-containers-card.tsx`
+
+</details>
+
+---
+
+## v3.10.1.0 · Melhoria · 2026-12-11 21:38
+
+**Containers: tela ao vivo de cada container e imagens prontas**
+
+- **Commits:** backend `55e93b7`, `fd6158e`, `4a569f7` · frontend `e2dba3d`, `3311e4b` · worker `adc3a80`, `3adebde`
+
+**Problema:** A tela do robô era uma só por máquina, o que não serve com vários containers ao mesmo tempo, e não havia como ver nem limpar as imagens já montadas no servidor.
+
+**Solução:** Cada container tem a sua própria tela (o último quadro que o robô gravou com maestro.frame()), apagada quando o container é destruído. Nova lista de imagens prontas por robô e versão, com o tamanho em disco e o pedido de remoção atendido pelo worker. A lista de containers mostra a versão e o commit do robô.
+
+<details>
+<summary>Arquivos alterados (26)</summary>
+
+- `A` backend · `alembic/versions/e3a5c7e9f1b3_container_frames_images.py`
+- `M` backend · `app/api/v1/containers.py`
+- `M` backend · `app/api/v1/worker_containers.py`
+- `M` backend · `app/integration/api_guide.py`
+- `M` backend · `app/models/__init__.py`
+- `M` backend · `app/models/runner_container.py`
+- `M` backend · `app/schemas/container.py`
+- `M` backend · `app/services/container_service.py`
+- `M` backend · `app/services/worker_service.py`
+- `A` backend · `tests/test_container_frames_images.py`
+- `M` backend · `tests/test_containers_api.py`
+- `A` frontend · `src/pages/containers/container-images-card.tsx`
+- `A` frontend · `src/pages/containers/container-screens-card.tsx`
+- `M` frontend · `src/pages/containers/containers-page.tsx`
+- `M` frontend · `src/pages/containers/running-containers-card.tsx`
+- `M` frontend · `src/services/api/containers.ts`
+- `M` frontend · `src/types/container.ts`
+- `M` worker · `app/runtime/container_frames.py`
+- `A` worker · `app/runtime/container_images.py`
+- `M` worker · `app/runtime/container_reporter.py`
+- `M` worker · `app/runtime/task_client.py`
+- `M` worker · `app/runtime/task_executor.py`
+- `M` worker · `maestro/README.md`
+- `M` worker · `maestro/maestro/core.py`
+- `A` worker · `tests/test_container_images_and_frame_target.py`
+- `A` worker · `tests/test_maestro_frame.py`
+
+</details>
+
+---
+
+## v3.10.0.1 · Correção · 2026-12-11 21:08
+
+**Parada remota consultada em thread própria: API lenta não atrasa o robô**
+
+- **Commits:** worker `6655994`
+
+**Problema:** A consulta de parada remota ficava dentro da leitura da saída do robô. Com a API demorando alguns segundos, cada linha do robô atrasava e a task acabava em timeout mesmo com o robô terminando bem.
+
+**Solução:** A consulta passou para uma thread separada, e a leitura da saída do robô não espera mais pela API.
+
+<details>
+<summary>Arquivos alterados (2)</summary>
+
+- `M` worker · `app/runtime/task_executor.py`
+- `A` worker · `tests/test_stop_poller.py`
+
+</details>
+
+---
+
+## v3.10.0.0 · Geral · 2026-12-11 19:17
+
+**Execução em container no servidor Linux (Podman) e aba Containers**
+
+- **Commits:** backend `28870c2`, `afee3d4`, `3905cc9`, `d2f2227` · frontend `04cebb9`, `59cb130`, `e458ec3`, `eb7e1a5` · worker `8845efa`, `b3166a0`, `28bc2a6`, `e0462d1`
+
+**Problema:** Todos os robôs rodavam em máquinas Windows com usuário fixo, sem isolamento entre execuções e com poucas vagas por máquina.
+
+**Solução:** O worker passou a rodar também no servidor Linux, com cada execução num container Podman próprio (imagem montada por versão do robô, segredos só na memória, pasta de saída com limite). Pools de credenciais por sistema entregam um usuário livre a cada container. Nova aba Containers lista o que roda em cada servidor, tem o botão Parar e o teto de vagas em background sobe para 20 no Linux (5 nas demais). A execução continua igual nas máquinas Windows.
+
+<details>
+<summary>Arquivos alterados (45)</summary>
+
+- `A` backend · `alembic/versions/c1e3a5b7d9f2_credential_pools.py`
+- `A` backend · `alembic/versions/d2f4b6c8e0a1_runner_containers.py`
+- `M` backend · `app/api/router.py`
+- `A` backend · `app/api/v1/containers.py`
+- `A` backend · `app/api/v1/credential_pools.py`
+- `A` backend · `app/api/v1/worker_containers.py`
+- `A` backend · `app/api/v1/worker_credential_pools.py`
+- `M` backend · `app/core/config.py`
+- `M` backend · `app/integration/api_guide.py`
+- `M` backend · `app/models/__init__.py`
+- `A` backend · `app/models/credential_pool.py`
+- `A` backend · `app/models/runner_container.py`
+- `A` backend · `app/schemas/container.py`
+- `A` backend · `app/schemas/credential_pool.py`
+- `M` backend · `app/services/capacity_service.py`
+- `A` backend · `app/services/container_service.py`
+- `A` backend · `app/services/credential_pool_service.py`
+- `M` backend · `app/services/runner_service.py`
+- `M` backend · `app/services/task_rules.py`
+- `M` backend · `app/services/task_service.py`
+- `M` backend · `app/services/worker_service.py`
+- `M` backend · `app/workers/watchdog_main.py`
+- `M` backend · `scripts/validar_sql_server.py`
+- `A` backend · `tests/test_containers_api.py`
+- `A` backend · `tests/test_credential_pool.py`
+- `A` backend · `tests/test_credential_pool_api.py`
+- `M` frontend · `src/app/router/index.tsx`
+- `M` frontend · `src/lib/navigation.ts`
+- `A` frontend · `src/pages/containers/containers-page.tsx`
+- `A` frontend · `src/pages/containers/pool-card.tsx`
+- `A` frontend · `src/pages/containers/running-containers-card.tsx`
+- `M` frontend · `src/pages/runner-config/runner-config-edit-page.tsx`
+- `A` frontend · `src/services/api/containers.ts`
+- `A` frontend · `src/services/api/credential-pools.ts`
+- `A` frontend · `src/types/container.ts`
+- `A` frontend · `src/types/credential-pool.ts`
+- `A` worker · `app/runtime/container_build.py`
+- `A` worker · `app/runtime/container_runtime.py`
+- `A` worker · `app/runtime/credential_pool.py`
+- `M` worker · `app/runtime/task_client.py`
+- `M` worker · `app/runtime/task_executor.py`
+- `A` worker · `tests/test_container_build.py`
+- `A` worker · `tests/test_container_runtime.py`
+- `A` worker · `tests/test_container_secret_dir.py`
+- `A` worker · `tests/test_credential_pool_worker.py`
+
+</details>
+
+---
+
+## v3.9.9.3 · Correção · 2026-12-11 12:08
+
+**Gatilho de sucesso não desfaz mais o FINISHED que o robô já informou**
+
+- **Commits:** backend `126b70f`
+
+**Problema:** Um erro dentro do gatilho de sucesso cancelava a transação inteira no SQL Server e levava junto o FINISHED que o robô já tinha informado. A task ficava como executando até o vigia dar timeout (cerca de 12 minutos) e a próxima automação só saía pelo vigia da fila.
+
+**Solução:** O FINISHED é gravado antes de chamar o gatilho, e o gatilho usa uma transação própria (confirma no sucesso, desfaz só ele no erro). O aviso de falha do gatilho agora traz a causa original.
+
+<details>
+<summary>Arquivos alterados (4)</summary>
+
+- `M` backend · `app/services/automation_trigger_service.py`
+- `M` backend · `app/services/task_service.py`
+- `M` backend · `app/services/worker_service.py`
+- `A` backend · `tests/test_gatilho_nao_perde_finalizado.py`
+
+</details>
+
+---
+
+## v3.9.9.2 · Correção · 2026-12-09 17:54
+
+**Tasks: tabela cabe na tela e task terminada mostra 0 / 0**
+
+- **Commits:** frontend `c2ac882`, `ae432bd`
+
+**Problema:** A tabela de Tasks tinha rolagem horizontal, e uma task que terminou sem itens deixava a coluna de itens em branco.
+
+**Solução:** Colunas e espaçamento mais enxutos, para a tabela caber na tela, e a contagem de itens aparece mesmo zerada (0 / 0).
+
+<details>
+<summary>Arquivos alterados (1)</summary>
+
+- `M` frontend · `src/pages/tasks/tasks-page.tsx`
+
+</details>
+
+---
+
 ## v3.9.9.1 · Correção · 2026-12-08 21:41
 
 **Layout: some a rolagem horizontal e a área vazia embaixo das telas**
