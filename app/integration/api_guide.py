@@ -3988,6 +3988,68 @@ GUIDE.update({
         },
         "example_response": {"updated": 1, "removed": 0},
     },
+    "GET /api/v1/containers/images": {
+        "summary": "Imagens prontas (uma por versão de robô)",
+        "description": (
+            "As imagens de robô que os servidores Linux já montaram (modo container). A execução seguinte de uma "
+            "versão já montada começa em 1 a 2 segundos. `in_use` = algum container usa a imagem agora; "
+            "`remove_requested` = a remoção foi pedida e o worker a executa no próximo aviso (até ~1 min). "
+            "`total_size_mb` é a soma do disco. `runner_id` filtra por servidor. Só metadado: nada de segredo.\n\n" + _BEARER
+        ),
+        "example_response": {
+            "total_size_mb": 216.4,
+            "items": [{"id": 1, "runner_id": 5, "runner_name": "srv-linux-01", "tag": "localhost/orka-bot-73:9944209ce7f7",
+                       "bot_id": 73, "bot_name": "BOT_TESTE_CONTAINER", "commit_hash": "9944209ce7f7",
+                       "size_mb": 216.4, "in_use": False, "remove_requested": False}],
+        },
+    },
+    "DELETE /api/v1/containers/images/{image_id}": {
+        "summary": "Pede a remoção de uma imagem pronta",
+        "description": (
+            "Marca a imagem para remoção; o worker a apaga no próximo aviso e nunca apaga uma que container use. "
+            "400 se a imagem está em uso; repetir devolve `requested=false`. Na próxima execução dessa versão a "
+            "imagem é montada de novo (cerca de 1 minuto). Exige a permissão de editar tasks e fica na auditoria.\n\n"
+            + _BEARER
+        ),
+        "example_response": {"requested": True, "message": "Remoção solicitada: o worker apaga a imagem em instantes."},
+    },
+    "GET /api/v1/containers/{container_id}/screen": {
+        "summary": "Tela do container (último quadro do robô)",
+        "description": (
+            "Devolve a imagem (JPEG) do último quadro que o robô gravou em `out/screen.*` neste container. Cada "
+            "container tem a sua: vários robôs na mesma máquina Linux não se misturam. 404 se o container foi "
+            "destruído ou ainda não mandou tela (`has_frame` na lista de containers diz se há).\n\n" + _BEARER
+        ),
+    },
+    "POST /api/v1/worker/containers/frame": {
+        "summary": "O worker envia a tela de um container",
+        "description": (
+            _WORKER + "Último quadro do robô de um container vivo deste runner, em JPEG reduzido (até ~300 KB). "
+            "Sobrescreve o anterior e some quando o container é destruído. `stored=false` = container desconhecido, "
+            "já destruído, de outro runner ou imagem grande demais: o worker ignora e segue."
+            + _WORKER_AUTH_ERRORS
+        ),
+        "example_request": {
+            "uuid": "6f1c2a9e-0000-4000-8000-000000000005", "token": "token-do-runner-exemplo",
+            "name": "orka-4021", "image_base64": "/9j/4AAQSkZJRg==", "content_type": "image/jpeg",
+        },
+        "example_response": {"stored": True},
+    },
+    "POST /api/v1/worker/containers/images": {
+        "summary": "O worker informa as imagens de robô do servidor",
+        "description": (
+            _WORKER + "Chamado a cada ~1 minuto com a lista COMPLETA das imagens de robô deste servidor: o que não "
+            "vier nela deixou de existir. A resposta traz `remove`: as tags que o painel pediu para apagar (o worker "
+            "nunca apaga uma em uso nem uma que não seja imagem de robô dele). Seguro repetir."
+            + _WORKER_AUTH_ERRORS
+        ),
+        "example_request": {
+            "uuid": "6f1c2a9e-0000-4000-8000-000000000005", "token": "token-do-runner-exemplo",
+            "images": [{"tag": "localhost/orka-bot-73:9944209ce7f7", "bot_id": 73, "commit_hash": "9944209ce7f7",
+                        "size_mb": 216.4, "in_use": False}],
+        },
+        "example_response": {"updated": 1, "remove": []},
+    },
 })
 
 TAG_GUIDE.setdefault("Credential Pools", "Pools de credenciais por sistema (modo container): cadastro, quem está com quem e liberação.")
