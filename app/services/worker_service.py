@@ -1407,6 +1407,27 @@ class WorkerService:
         self.db.commit()
         return {"updated": updated, "removed": removed}
 
+    def store_container_frame(self, payload) -> dict:
+        """Guarda o último quadro do container. Imagem inválida ou container desconhecido: não grava e o worker segue."""
+        from app.services.container_service import ContainerService
+
+        runner = self._authenticate_runner(payload.uuid, payload.token)
+        try:
+            data = base64.b64decode(payload.image_base64, validate=True)
+        except (binascii.Error, ValueError):
+            raise ValidationException("Imagem inválida. Envie uma imagem em base64 válido.")
+        stored = ContainerService(self.db).store_frame(runner, payload.name, data, payload.content_type)
+        self.db.commit()
+        return {"stored": stored}
+
+    def report_container_images(self, payload) -> dict:
+        from app.services.container_service import ContainerService
+
+        runner = self._authenticate_runner(payload.uuid, payload.token)
+        updated, remove = ContainerService(self.db).report_images(runner, payload.images)
+        self.db.commit()
+        return {"updated": updated, "remove": remove}
+
     def acquire_pool_credential(self, payload) -> dict:
         """Reserva uma credencial livre do pool para a task (por pool ou por sistema). `found=false` = sem usuário livre
         agora: o worker espera e tenta de novo, sem segurar nada."""

@@ -29,6 +29,9 @@ class ContainerRead(OrkaBaseSchema):
     running_seconds: int | None = None
     cpu_percent: float | None = None
     memory_mb: float | None = None
+    # Há um quadro (tela) do robô deste container? A imagem vem de GET /containers/{id}/screen.
+    has_frame: bool = False
+    frame_at: datetime | None = None
 
 
 class ContainerSummary(OrkaBaseSchema):
@@ -71,3 +74,65 @@ class WorkerContainerReport(OrkaBaseSchema):
 class WorkerContainerReportResponse(OrkaBaseSchema):
     updated: int
     removed: int
+
+
+class WorkerContainerFrame(OrkaBaseSchema):
+    """Último quadro (tela) de um container, em JPEG pequeno (o worker reduz antes de enviar)."""
+
+    uuid: str
+    token: str
+    name: str = Field(..., min_length=1, max_length=200)
+    image_base64: str = Field(..., min_length=1, max_length=600_000)
+    content_type: str = Field(default="image/jpeg", pattern="^image/(jpeg|png|webp)$")
+
+
+class WorkerContainerFrameResponse(OrkaBaseSchema):
+    stored: bool
+
+
+class WorkerImageItem(OrkaBaseSchema):
+    tag: str = Field(..., min_length=1, max_length=300)
+    bot_id: int | None = Field(default=None, gt=0)
+    commit_hash: str | None = Field(default=None, max_length=64)
+    size_mb: float | None = Field(default=None, ge=0, le=10_000_000)
+    built_at: datetime | None = None
+    last_used_at: datetime | None = None
+    in_use: bool = False
+
+
+class WorkerImagesReport(OrkaBaseSchema):
+    uuid: str
+    token: str
+    # Lista COMPLETA das imagens de robô deste servidor: o que não vier nela deixou de existir.
+    images: list[WorkerImageItem] = Field(default_factory=list, max_length=500)
+
+
+class WorkerImagesReportResponse(OrkaBaseSchema):
+    updated: int
+    # Imagens que o painel pediu para apagar (o worker nunca apaga uma que container use).
+    remove: list[str] = Field(default_factory=list)
+
+
+class ContainerImageRead(OrkaBaseSchema):
+    id: int
+    runner_id: int
+    runner_name: str | None = None
+    tag: str
+    bot_id: int | None = None
+    bot_name: str | None = None
+    commit_hash: str | None = None
+    size_mb: float | None = None
+    built_at: datetime | None = None
+    last_used_at: datetime | None = None
+    in_use: bool = False
+    remove_requested: bool = False
+
+
+class ContainerImageList(OrkaBaseSchema):
+    total_size_mb: float = 0
+    items: list[ContainerImageRead]
+
+
+class ContainerImageRemoveResult(OrkaBaseSchema):
+    requested: bool
+    message: str

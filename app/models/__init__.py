@@ -32,7 +32,7 @@ from app.models.api_token_scope import ApiTokenScope
 from app.models.runner_health import RunnerHealthInfo
 from app.models.auto_protection import AutoProtection
 from app.models.credential_pool import CredentialLease, CredentialPool, CredentialPoolMember
-from app.models.runner_container import RunnerContainer
+from app.models.runner_container import RunnerContainer, RunnerContainerFrame, RunnerContainerImage
 from app.models.task_item import TaskItem
 from app.models.task_log import TaskLog
 from app.models.task_parameter import TaskParameter
@@ -88,6 +88,8 @@ __all__ = [
     "CredentialPool",
     "CredentialPoolMember",
     "RunnerContainer",
+    "RunnerContainerFrame",
+    "RunnerContainerImage",
     "CredentialLease",
     "Lock",
     "Notification",
