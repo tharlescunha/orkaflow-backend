@@ -32,6 +32,33 @@ class AiUsageModel(BaseModel):
     calls: int
 
 
+class AiUsageRisk(BaseModel):
+    email: str
+    level: str = Field(description="hit (levou 429 nas últimas 5 h), near, watch ou ok.")
+    reason: str
+    current_5h_tokens: int
+    peak_5h_tokens: int
+    peak_5h_at: str | None = None
+    limit_hits: int = Field(description="Erros 429 (limite) no período.")
+    last_limit_hit_at: str | None = None
+    observed_ceiling_tokens: int | None = Field(None, description="Gasto nas 5 h antes do primeiro 429.")
+    current_pct_of_reference: int
+    peak_pct_of_ceiling: int | None = None
+    reference: str
+
+
+class AiUsagePersonModel(BaseModel):
+    model: str
+    tokens: int
+    output_tokens: int
+    calls: int
+
+
+class AiUsageModelsOfPerson(BaseModel):
+    email: str
+    models: list[AiUsagePersonModel]
+
+
 class AiUsageSummary(BaseModel):
     days: int
     since: str
@@ -40,3 +67,6 @@ class AiUsageSummary(BaseModel):
     people: list[AiUsagePerson]
     projects: list[AiUsageProject]
     models: list[AiUsageModel]
+    data_since: str | None = Field(None, description="Primeira chamada recebida no período.")
+    risk: list[AiUsageRisk] = []
+    models_by_person: list[AiUsageModelsOfPerson] = []

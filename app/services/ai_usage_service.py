@@ -8,23 +8,33 @@ A divisão "exploração do projeto / mesmo arquivo lido de novo" da tela exige 
 """
 from __future__ import annotations
 
-from collections import defaultdict
+import json
+from collections import defaultdict, deque
 from datetime import UTC, datetime, timedelta
+from urllib.parse import unquote
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.ai_usage import AiUsageCall, AiUsageMetric, AiUsageSession, AiUsageToolCall
+from app.models.ai_usage import AiUsageCall, AiUsageEvent, AiUsageMetric, AiUsageSession, AiUsageToolCall
 
 NO_EMAIL = "(sem e-mail)"
 NO_REPO = "(sem projeto)"
 CACHE_TTL_SECONDS = 300
 CACHE_TTL_1H_SECONDS = 3600
 READ_TOOLS = ("Read", "Glob", "Grep")
+WINDOW = timedelta(hours=5)  # janela de uso do plano
+RISK_NEAR = 80
+RISK_WATCH = 50
 
 
 def _email(value: str | None) -> str:
     return value or NO_EMAIL
+
+
+def _aware(value: datetime) -> datetime:
+    """SQL Server devolve datas com fuso; o SQLite dos testes não. Sem fuso vale UTC."""
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 class AiUsageService:
@@ -58,7 +68,7 @@ class AiUsageService:
             if call.session_id:
                 sessions_of[who].add(call.session_id)
 
-            project = projects[call.repo_name or NO_REPO]
+            project = projects[unquote(call.repo_name) if call.repo_name else NO_REPO]
             project["tokens"] += tokens
             project["by_person"][who] += tokens
             model = models[call.model or "desconhecido"]
@@ -94,7 +104,98 @@ class AiUsageService:
                 reverse=True,
             ),
             "models": sorted(({"model": name, **d} for name, d in models.items()), key=lambda m: m["tokens"], reverse=True),
+            "data_since": min(_aware(c.occurred_at) for c in calls).isoformat() if calls else None,
+            "risk": self._risk(calls, since, now),
+            "models_by_person": self._models_by_person(calls),
         }
+
+    @staticmethod
+    def _models_by_person(calls: list[AiUsageCall]) -> list[dict]:
+        grid: dict[str, dict[str, dict]] = defaultdict(lambda: defaultdict(lambda: {"tokens": 0, "output_tokens": 0, "calls": 0}))
+        for call in calls:
+            cell = grid[_email(call.user_email)][call.model or "desconhecido"]
+            cell["tokens"] += call.input_tokens + call.output_tokens + call.cache_read_tokens + call.cache_creation_tokens
+            cell["output_tokens"] += call.output_tokens
+            cell["calls"] += 1
+        return [
+            {"email": email, "models": sorted(({"model": m, **d} for m, d in by_model.items()), key=lambda x: x["tokens"], reverse=True)}
+            for email, by_model in grid.items()
+        ]
+
+    def _risk(self, calls: list[AiUsageCall], since: datetime, now: datetime) -> list[dict]:
+        """Perto do limite? O plano de cada pessoa não vem na telemetria, então a régua é o que ela já viveu:
+        - teto observado: o que ela tinha gasto nas 5 h anteriores ao primeiro erro 429 (limite) registrado;
+        - sem 429, a referência é o próprio recorde de 5 h dela no período.
+        Tudo calculado em Python sobre as chamadas já lidas (só um SELECT simples de eventos)."""
+        by_person: dict[str, list[tuple[datetime, int]]] = defaultdict(list)
+        for call in calls:
+            tokens = call.input_tokens + call.output_tokens + call.cache_read_tokens + call.cache_creation_tokens
+            by_person[_email(call.user_email)].append((_aware(call.occurred_at), tokens))
+
+        hits: dict[str, list[datetime]] = defaultdict(list)
+        for email, when, attrs in self.db.execute(
+            select(AiUsageEvent.user_email, AiUsageEvent.occurred_at, AiUsageEvent.attrs).where(
+                AiUsageEvent.occurred_at >= since, AiUsageEvent.event_name == "api_error"
+            )
+        ):
+            try:
+                status = json.loads(attrs or "{}").get("status_code")
+            except (ValueError, AttributeError):
+                continue
+            if status == 429:
+                hits[_email(email)].append(_aware(when))
+                by_person.setdefault(_email(email), [])
+
+        rows = []
+        for email, items in by_person.items():
+            items.sort(key=lambda item: item[0])
+            peak, peak_at = self._peak(items)
+            current = sum(tokens for when, tokens in items if when > now - WINDOW)
+            person_hits = sorted(hits.get(email, []))
+            ceiling = None
+            if person_hits:
+                first = person_hits[0]
+                ceiling = sum(tokens for when, tokens in items if first - WINDOW < when <= first) or None
+            reference = ceiling or peak
+            pct = round(current / reference * 100) if reference else 0
+            peak_pct = round(peak / ceiling * 100) if ceiling else None
+            limit_now = any(now - WINDOW <= when <= now for when in person_hits)
+            base = "do ponto em que levou o limite" if ceiling else "do próprio recorde de 5 horas"
+            if limit_now:
+                level, reason = "hit", "Levou erro de limite (429) nas últimas 5 horas."
+            elif ceiling and pct >= RISK_NEAR:
+                level, reason = "near", f"Nas últimas 5 horas já gastou {pct}% {base}."
+            elif ceiling and pct >= RISK_WATCH:
+                level, reason = "watch", f"Nas últimas 5 horas está em {pct}% {base}."
+            elif not ceiling and pct >= RISK_NEAR:
+                # Sem 429 não há teto conhecido: estar no próprio recorde é só um aviso, não "perto do limite".
+                level, reason = "watch", f"No próprio recorde de 5 horas ({pct}%). Ainda não levou limite, então não há teto conhecido."
+            else:
+                level, reason = "ok", f"Consumo atual baixo: {pct}% {base}."
+            rows.append({
+                "email": email, "level": level, "reason": reason, "current_5h_tokens": current, "peak_5h_tokens": peak,
+                "peak_5h_at": peak_at.isoformat() if peak_at else None, "limit_hits": len(person_hits),
+                "last_limit_hit_at": person_hits[-1].isoformat() if person_hits else None,
+                "observed_ceiling_tokens": ceiling, "current_pct_of_reference": pct, "peak_pct_of_ceiling": peak_pct,
+                "reference": "teto observado (429)" if ceiling else "recorde de 5 h do período",
+            })
+        order = {"hit": 0, "near": 1, "watch": 2, "ok": 3}
+        return sorted(rows, key=lambda r: (order[r["level"]], -r["current_pct_of_reference"], -r["peak_5h_tokens"]))
+
+    @staticmethod
+    def _peak(items: list[tuple[datetime, int]]) -> tuple[int, datetime | None]:
+        """Maior soma de tokens numa janela de 5 h terminando em cada chamada (duas pontas, ordem de tempo)."""
+        window: deque[tuple[datetime, int]] = deque()
+        total = best = 0
+        best_at: datetime | None = None
+        for when, tokens in items:
+            window.append((when, tokens))
+            total += tokens
+            while window and window[0][0] <= when - WINDOW:
+                total -= window.popleft()[1]
+            if total > best:
+                best, best_at = total, when
+        return best, best_at
 
     @staticmethod
     def _empty_person() -> dict:

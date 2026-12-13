@@ -186,6 +186,30 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(data["projects"][0]["repo_name"], "orkaflow-backend")
         self.assertEqual(data["models"][0]["model"], "claude-opus-5-5")
 
+    def test_risk_uses_the_429_ceiling_and_the_own_peak(self):
+        # Ana: 100 mil tokens a cada hora por 3 h, depois um 429 -> teto observado = 300 mil (3 chamadas nas 5 h antes).
+        for hour in range(3):
+            self.svc.ingest_logs(logs_payload(api_request(T0 + timedelta(hours=hour), hour + 1, "A", output_tokens=100_000, input_tokens=0)))
+        self.svc.ingest_logs(logs_payload(log("api_error", T0 + timedelta(hours=3), 9, "A", status_code=429, attempt=1)))
+        # Bia: sem 429, só uma chamada recente -> referência é o próprio recorde (100%).
+        bia = who("B", "bia@empresa.com.br")
+        record = log("api_request", T0 + timedelta(hours=6), 1, "B", model="claude-sonnet-5-5", output_tokens=50_000, input_tokens=0)
+        record["attributes"] = [a for a in record["attributes"] if a["key"] != "user.email"] + [attr("user.email", bia["user.email"])]
+        self.svc.ingest_logs(logs_payload(record))
+
+        now = T0 + timedelta(hours=3, minutes=30)
+        data = AiUsageService(self.db).summary(30, now=T0 + timedelta(hours=9))
+        by = {row["email"]: row for row in data["risk"]}
+        ana = by["ana@empresa.com.br"]
+        self.assertEqual((ana["limit_hits"], ana["observed_ceiling_tokens"]), (1, 300_000))
+        self.assertEqual(ana["level"], "ok")  # 429 foi há mais de 5 h e ela não gastou mais nada
+        self.assertEqual(by["bia@empresa.com.br"]["level"], "watch")  # no próprio recorde, mas sem 429 não há teto: só aviso
+        recent = AiUsageService(self.db).summary(30, now=now)
+        self.assertEqual({r["email"]: r["level"] for r in recent["risk"]}["ana@empresa.com.br"], "hit")
+        self.assertEqual(recent["data_since"], T0.isoformat())
+        models = {row["email"]: row["models"][0]["model"] for row in data["models_by_person"]}
+        self.assertEqual(models["bia@empresa.com.br"], "claude-sonnet-5-5")
+
     def test_summary_ignores_older_than_period(self):
         self.svc.ingest_logs(logs_payload(api_request(T0 - timedelta(days=40), 1)))
         self.assertEqual(AiUsageService(self.db).summary(30, now=self.now)["calls"], 0)
