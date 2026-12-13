@@ -24,6 +24,7 @@ CACHE_TTL_SECONDS = 300
 CACHE_TTL_1H_SECONDS = 3600
 READ_TOOLS = ("Read", "Glob", "Grep")
 WINDOW = timedelta(hours=5)  # janela de uso do plano
+WEEK = timedelta(days=7)  # janela semanal: só para acompanhar, não muda a situação da pessoa
 RISK_NEAR = 80
 RISK_WATCH = 50
 
@@ -150,12 +151,15 @@ class AiUsageService:
         for email, items in by_person.items():
             items.sort(key=lambda item: item[0])
             peak, peak_at = self._peak(items)
+            week_peak, week_peak_at = self._peak(items, WEEK)
+            week_now = sum(tokens for when, tokens in items if when > now - WEEK)
             current = sum(tokens for when, tokens in items if when > now - WINDOW)
             person_hits = sorted(hits.get(email, []))
             ceiling = None
             if person_hits:
                 first = person_hits[0]
                 ceiling = sum(tokens for when, tokens in items if first - WINDOW < when <= first) or None
+            week_ceiling = sum(tokens for when, tokens in items if person_hits and person_hits[0] - WEEK < when <= person_hits[0]) or None
             reference = ceiling or peak
             pct = round(current / reference * 100) if reference else 0
             peak_pct = round(peak / ceiling * 100) if ceiling else None
@@ -178,20 +182,22 @@ class AiUsageService:
                 "last_limit_hit_at": person_hits[-1].isoformat() if person_hits else None,
                 "observed_ceiling_tokens": ceiling, "current_pct_of_reference": pct, "peak_pct_of_ceiling": peak_pct,
                 "reference": "teto observado (429)" if ceiling else "recorde de 5 h do período",
+                "current_7d_tokens": week_now, "peak_7d_tokens": week_peak,
+                "peak_7d_at": week_peak_at.isoformat() if week_peak_at else None, "week_ceiling_tokens": week_ceiling,
             })
         order = {"hit": 0, "near": 1, "watch": 2, "ok": 3}
         return sorted(rows, key=lambda r: (order[r["level"]], -r["current_pct_of_reference"], -r["peak_5h_tokens"]))
 
     @staticmethod
-    def _peak(items: list[tuple[datetime, int]]) -> tuple[int, datetime | None]:
-        """Maior soma de tokens numa janela de 5 h terminando em cada chamada (duas pontas, ordem de tempo)."""
+    def _peak(items: list[tuple[datetime, int]], span: timedelta = WINDOW) -> tuple[int, datetime | None]:
+        """Maior soma de tokens numa janela (5 h por padrão) terminando em cada chamada (duas pontas, ordem de tempo)."""
         window: deque[tuple[datetime, int]] = deque()
         total = best = 0
         best_at: datetime | None = None
         for when, tokens in items:
             window.append((when, tokens))
             total += tokens
-            while window and window[0][0] <= when - WINDOW:
+            while window and window[0][0] <= when - span:
                 total -= window.popleft()[1]
             if total > best:
                 best, best_at = total, when

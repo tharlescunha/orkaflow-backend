@@ -202,6 +202,7 @@ class SummaryTests(unittest.TestCase):
         by = {row["email"]: row for row in data["risk"]}
         ana = by["ana@empresa.com.br"]
         self.assertEqual((ana["limit_hits"], ana["observed_ceiling_tokens"]), (1, 300_000))
+        self.assertEqual((ana["current_7d_tokens"], ana["peak_7d_tokens"], ana["week_ceiling_tokens"]), (300_000, 300_000, 300_000))
         self.assertEqual(ana["level"], "ok")  # 429 foi há mais de 5 h e ela não gastou mais nada
         self.assertEqual(by["bia@empresa.com.br"]["level"], "watch")  # no próprio recorde, mas sem 429 não há teto: só aviso
         recent = AiUsageService(self.db).summary(30, now=now)

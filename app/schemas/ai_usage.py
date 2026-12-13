@@ -45,6 +45,10 @@ class AiUsageRisk(BaseModel):
     current_pct_of_reference: int
     peak_pct_of_ceiling: int | None = None
     reference: str
+    current_7d_tokens: int = 0
+    peak_7d_tokens: int = 0
+    peak_7d_at: str | None = None
+    week_ceiling_tokens: int | None = Field(None, description="Gasto nos 7 dias antes do primeiro 429.")
 
 
 class AiUsagePersonModel(BaseModel):
