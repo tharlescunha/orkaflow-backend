@@ -1,5 +1,6 @@
 """Pacote (.zip) do worker entregue pelo Regente: desligado por padrão, só o commit verificado, sem .git, com sha256."""
 import hashlib
+import json
 import os
 import subprocess
 import tempfile
@@ -103,7 +104,9 @@ class WorkerPackageTests(unittest.TestCase):
             nomes = zf.namelist()
             self.assertIn("app/main.py", nomes)
             self.assertIn("requirements.txt", nomes)
-            self.assertFalse(any(n.startswith(".git") for n in nomes))
+            self.assertFalse(any(n == ".git" or n.startswith(".git/") for n in nomes))
+            marcador = json.loads(zf.read(".regente-package.json"))
+            self.assertEqual(marcador, {"commit": self.commit, "commits": 1})
             self.assertEqual(zf.read("app/main.py").replace(b"\r\n", b"\n"), b"print('worker v1')\n")
 
     def test_so_entrega_o_commit_verificado_mesmo_com_commit_novo_no_git(self):
@@ -178,13 +181,19 @@ class WorkerPackageTests(unittest.TestCase):
         com_git = raiz / "a.zip"
         with zipfile.ZipFile(com_git, "w") as zf:
             zf.writestr(".git/config", "x")
+            zf.writestr(".regente-package.json", "{}")
         self.assertFalse(wps._is_good(com_git))
         grande = raiz / "b.zip"
         with zipfile.ZipFile(grande, "w") as zf:
             zf.writestr("x.bin", "x")
+            zf.writestr(".regente-package.json", "{}")
         with mock.patch.object(wps, "MAX_PACKAGE_BYTES", 10):
             self.assertFalse(wps._is_good(grande))
         self.assertFalse(wps._is_good(raiz / "nao-existe.zip"))
+        sem_marcador = raiz / "c.zip"
+        with zipfile.ZipFile(sem_marcador, "w") as zf:
+            zf.writestr("app/main.py", "x")
+        self.assertFalse(wps._is_good(sem_marcador))
 
     def test_liga_e_desliga(self):
         self.assertFalse(self.svc.is_enabled())

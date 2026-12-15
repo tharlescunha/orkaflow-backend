@@ -11,6 +11,7 @@ verificado no painel (``worker_latest_commit``) e entrega a quem se autentica co
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import threading
 import zipfile
@@ -27,6 +28,7 @@ from app.services.system_heartbeat_service import heartbeat_dir
 from app.services.worker_release_service import KEY_LATEST_COMMIT, KEY_REPO_URL
 
 KEY_ENABLED = "worker_package_enabled"
+PACKAGE_MARKER = ".regente-package.json"
 MAX_PACKAGE_BYTES = 5 * 1024 * 1024  # o worker tem cerca de 250 KB; acima disso algo está errado
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 _build_lock = threading.Lock()
@@ -106,10 +108,14 @@ class WorkerPackageService:
             tmp = target.with_suffix(".zip.tmp")
             tmp.unlink(missing_ok=True)
             repo._git("archive", "--format=zip", "-o", str(tmp), commit, cwd=repo.repo_dir)  # noqa: SLF001
+            count = repo._git("rev-list", "--count", commit, cwd=repo.repo_dir).strip()  # noqa: SLF001
         except GitRepoError as exc:
             raise PackageUnavailable(f"Não consegui montar o pacote do worker: {exc.detail}") from exc
 
         try:
+            # Marcador para a máquina (que não terá Git para perguntar): commit e número de commits (versão no painel).
+            with zipfile.ZipFile(tmp, "a", zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr(PACKAGE_MARKER, json.dumps({"commit": commit, "commits": int(count) if count.isdigit() else None}))
             if not _is_good(tmp):
                 raise PackageUnavailable("O pacote do worker montado é inválido ou grande demais.")
             tmp.replace(target)
@@ -134,4 +140,5 @@ def _is_good(path: Path) -> bool:
             names = zf.namelist()
     except (OSError, zipfile.BadZipFile):
         return False
-    return bool(names) and not any(n == ".git" or n.startswith(".git/") for n in names)
+    # Sem o marcador é um pacote de antes desta versão: conta como inválido e é remontado.
+    return PACKAGE_MARKER in names and not any(n == ".git" or n.startswith(".git/") for n in names)
