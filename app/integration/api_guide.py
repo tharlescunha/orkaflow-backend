@@ -3508,6 +3508,28 @@ GUIDE.update({
         },
         "example_response": {"message": "Telemetria registrada com sucesso.", "task_id": 42723},
     },
+    "POST /api/v1/worker/package/info": {
+        "summary": "Informa o pacote (.zip) do worker publicado",
+        "description": "**Rota do worker** (agente instalado nas máquinas): autentica pelo `uuid` e `token` do runner enviados no corpo, **não** por Bearer. Integrações normalmente não usam esta rota.\n\nDevolve o commit publicado (o que o painel verificou em Configurações > Works), o `sha256` e o tamanho do pacote do worker que o Regente entrega, para a máquina baixar sem Git e conferir o arquivo. 404 se a entrega do pacote está desligada ou nenhum commit foi verificado; 503 se o Regente não conseguiu montar o pacote agora.\n\nErros de autenticação do runner: 401 se o `uuid` não existe ou o token não confere; 403 se o runner foi removido do painel ou está desativado.",
+        "example_request": {"uuid": "6f1c2a9e-0000-4000-8000-000000000005", "token": "token-do-runner-exemplo"},
+        "example_response": {"commit": "671cd29cba8ba50e8554a84ed72c927f7d138426", "sha256": "9f2c...e1", "size_bytes": 253202},
+    },
+    "POST /api/v1/worker/package/download": {
+        "summary": "Baixa o pacote (.zip) do worker publicado",
+        "description": "**Rota do worker** (agente instalado nas máquinas): autentica pelo `uuid` e `token` do runner enviados no corpo, **não** por Bearer. Integrações normalmente não usam esta rota.\n\nDevolve o `.zip` do worker no commit publicado, sem a pasta `.git`. Os cabeçalhos `X-Worker-Commit` e `X-Package-Sha256` dizem o commit e o hash para conferir. Mesmos erros da rota `info`.",
+        "example_request": {"uuid": "6f1c2a9e-0000-4000-8000-000000000005", "token": "token-do-runner-exemplo"},
+    },
+    "PUT /api/v1/settings/workers/package": {
+        "summary": "Liga ou desliga a entrega do pacote do worker pelo Regente",
+        "description": "Liga (`enabled: true`) ou desliga a entrega do pacote do worker pelas rotas `/worker/package`. Vem **desligada** por padrão; desligada, as máquinas continuam atualizando pelo Git como antes. Só é entregue o commit verificado em Configurações > Works.\n\nExige `Authorization: Bearer <token>` de um **administrador** (role legada `admin` ou perfil com a permissão `users:admin`); outros usuários recebem 403.",
+        "example_request": {"enabled": True},
+        "example_response": {"enabled": True},
+    },
+    "GET /api/v1/ai-usage/person": {
+        "summary": "Detalhe de uma pessoa no consumo do Claude Code",
+        "description": "Tudo que a telemetria guardou de uma pessoa (`email`, ou `(sem e-mail)`) no período: chamadas, ferramentas, sessões, eventos e contadores. O período é `days` (padrão 30) ou `date_from` e `date_to` (dias de Brasília); `limit` limita as linhas de chamadas. Só números e nomes técnicos; nunca o texto dos pedidos ou respostas.\n\nExige `Authorization: Bearer <token>` de um **administrador** (role legada `admin` ou perfil com a permissão `users:admin`); outros usuários recebem 403.",
+        "example_response": {"email": "analista@empresa.com.br", "calls": [], "tools": [], "sessions": [], "events": [], "metrics": []},
+    },
     "POST /api/v1/worker/parameters/{key}": {
         "summary": "Lê um parâmetro global do worker",
         "description": (

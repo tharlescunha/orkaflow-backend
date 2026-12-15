@@ -13,12 +13,14 @@ from app.schemas.git_environment import (
     GitUrlCheckResult,
 )
 from app.schemas.worker_release import (
+    WorkerPackageSwitch,
     WorkerReleaseOverview,
     WorkerReleaseSettings,
     WorkerUpdateRequest,
     WorkerUpdateResult,
 )
 from app.services.git_environment_service import GitEnvironmentService
+from app.services.worker_package_service import WorkerPackageService
 from app.services.worker_release_service import WorkerReleaseService
 
 router = APIRouter(prefix="/settings", tags=["Settings"])
@@ -78,6 +80,13 @@ def check_workers_latest(db: Session = Depends(get_db), _: User = Depends(requir
 def request_workers_update(payload: WorkerUpdateRequest, db: Session = Depends(get_db), _: User = Depends(require_admin)):
     """Pede atualização: o worker ocioso sai e o launcher baixa o código novo e abre de novo."""
     return WorkerUpdateResult(requested=WorkerReleaseService(db).request_update(payload.runner_ids))
+
+
+@router.put("/workers/package")
+def set_worker_package_enabled(payload: WorkerPackageSwitch, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    """Liga ou desliga a entrega do pacote do worker pelo Regente (desligada por padrão)."""
+    WorkerPackageService(db).set_enabled(payload.enabled)
+    return {"enabled": payload.enabled}
 
 
 @router.delete("/workers/update/{runner_id}")

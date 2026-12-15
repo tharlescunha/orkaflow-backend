@@ -86,7 +86,9 @@ da transação (nível SERIALIZABLE). Duas requisições na mesma região se seg
   automação e de lock ativo por chave existem; zero automações com task aberta duplicada; 4 tasks abertas;
   93.426 linhas em tasks. Nada foi alterado no banco nem no código.
   Script usado: pasta temporária da sessão (`escala_passo0.py`), só consultas SELECT.
-- **15/12/2026 — Passo 1 (código, ainda NÃO publicado).**
+- **15/12/2026 — Passo 1 (código, PUBLICADO na main: `710cd16..bb624d2`).** Antes de publicar, o contador de
+  deadlocks do SQL Server estava em 4.828 (acumulado) e o Database Status mostrava 19 em 15 min. Medir de novo
+  depois que a API subir.
   - `task_repository.py`: `get_open_task_for_automation`, `get_reserved_task_for_exclusive_groups` e
     `has_active_lock_for_exclusive_groups` ganharam o parâmetro `lock` (só por nome, padrão `True`).
     Com o padrão, o SQL é idêntico ao de antes (continua `WITH (UPDLOCK, ROWLOCK, HOLDLOCK)`).

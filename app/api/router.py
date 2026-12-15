@@ -57,6 +57,7 @@ from app.api.v1.api_tokens import router as api_tokens_router
 from app.api.v1.worker_runner_logs import router as worker_runner_logs_router
 
 from app.api.v1.worker_telemetry import router as worker_telemetry_router
+from app.api.v1.worker_package import router as worker_package_router
 from app.api.v1.worker_parameters import router as worker_parameters_router
 from app.api.v1.worker_runtime_events import router as worker_runtime_events_router
 
@@ -131,6 +132,7 @@ worker_router.include_router(worker_credential_pools_router)
 worker_router.include_router(worker_containers_router)
 worker_router.include_router(worker_telemetry_router)
 worker_router.include_router(worker_parameters_router)
+worker_router.include_router(worker_package_router)
 
 # 🔥 NOVO ROUTER
 worker_router.include_router(worker_screenshot_router)

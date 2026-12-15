@@ -41,3 +41,7 @@ class WorkerUpdateRequest(OrkaBaseSchema):
 
 class WorkerUpdateResult(OrkaBaseSchema):
     requested: int
+
+
+class WorkerPackageSwitch(OrkaBaseSchema):
+    enabled: bool
