@@ -10,14 +10,16 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict, deque
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from urllib.parse import unquote
+from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.ai_usage import AiUsageCall, AiUsageEvent, AiUsageMetric, AiUsageSession, AiUsageToolCall
 
+BRT = ZoneInfo("America/Sao_Paulo")
 NO_EMAIL = "(sem e-mail)"
 NO_REPO = "(sem projeto)"
 CACHE_TTL_SECONDS = 300
@@ -42,13 +44,47 @@ class AiUsageService:
     def __init__(self, db: Session):
         self.db = db
 
-    def summary(self, days: int = 30, now: datetime | None = None) -> dict:
+    @staticmethod
+    def day_range(date_from: date, date_to: date | None = None) -> tuple[datetime, datetime]:
+        """Do começo do primeiro dia ao fim do último (dias de Brasília), em UTC. `until` é exclusivo."""
+        last = date_to or date_from
+        if last < date_from:
+            date_from, last = last, date_from
+        since = datetime.combine(date_from, time.min, tzinfo=BRT).astimezone(UTC)
+        until = datetime.combine(last + timedelta(days=1), time.min, tzinfo=BRT).astimezone(UTC)
+        return since, until
+
+    @staticmethod
+    def _scope(model, since: datetime, until: datetime | None, email: str | None) -> list:
+        """Condições comuns: período (until exclusivo) e pessoa. `(sem e-mail)` = linhas sem usuário."""
+        conditions = [model.occurred_at >= since]
+        if until is not None:
+            conditions.append(model.occurred_at < until)
+        if email:
+            conditions.append(model.user_email.is_(None) if email == NO_EMAIL else model.user_email == email)
+        return conditions
+
+    def summary(
+        self,
+        days: int = 30,
+        now: datetime | None = None,
+        date_from: date | None = None,
+        date_to: date | None = None,
+        email: str | None = None,
+    ) -> dict:
         now = now or datetime.now(UTC)
-        since = now - timedelta(days=days)
+        until: datetime | None = None
+        if date_from is not None:
+            since, until = self.day_range(date_from, date_to)
+            days = max(1, round((until - since).total_seconds() / 86400))
+            now = min(now, until)
+        else:
+            since = now - timedelta(days=days)
 
         calls = self.db.execute(
-            select(AiUsageCall).where(AiUsageCall.occurred_at >= since).order_by(AiUsageCall.session_id, AiUsageCall.occurred_at)
+            select(AiUsageCall).where(*self._scope(AiUsageCall, since, until, email)).order_by(AiUsageCall.session_id, AiUsageCall.occurred_at)
         ).scalars().all()
+        everyone = self._emails_in(since, until)
 
         people: dict[str, dict] = defaultdict(self._empty_person)
         projects: dict[str, dict] = defaultdict(lambda: {"tokens": 0, "by_person": defaultdict(int)})
@@ -88,14 +124,16 @@ class AiUsageService:
         for who, ids in sessions_of.items():
             people[who]["sessions"] = len(ids)
 
-        self._add_session_types(people, since)
-        self._add_reading(people, since)
-        self._add_metrics(people, since)
+        self._add_session_types(people, since, until, email)
+        self._add_reading(people, since, until, email)
+        self._add_metrics(people, since, until, email)
 
         ranked = sorted(people.items(), key=lambda item: item[1]["tokens"], reverse=True)
         return {
             "days": days,
             "since": since.isoformat(),
+            "until": until.isoformat() if until else None,
+            "all_people": everyone,
             "total_tokens": sum(p["tokens"] for p in people.values()),
             "calls": len(calls),
             "people": [{"email": email, **data} for email, data in ranked],
@@ -106,7 +144,7 @@ class AiUsageService:
             ),
             "models": sorted(({"model": name, **d} for name, d in models.items()), key=lambda m: m["tokens"], reverse=True),
             "data_since": min(_aware(c.occurred_at) for c in calls).isoformat() if calls else None,
-            "risk": self._risk(calls, since, now),
+            "risk": self._risk(calls, since, now, until, email),
             "models_by_person": self._models_by_person(calls),
         }
 
@@ -123,7 +161,12 @@ class AiUsageService:
             for email, by_model in grid.items()
         ]
 
-    def _risk(self, calls: list[AiUsageCall], since: datetime, now: datetime) -> list[dict]:
+    def _emails_in(self, since: datetime, until: datetime | None) -> list[str]:
+        """Quem tem chamadas no período, sem o filtro de pessoa (alimenta a lista do filtro)."""
+        rows = self.db.execute(select(AiUsageCall.user_email).where(*self._scope(AiUsageCall, since, until, None)).distinct()).scalars().all()
+        return sorted({_email(value) for value in rows})
+
+    def _risk(self, calls: list[AiUsageCall], since: datetime, now: datetime, until: datetime | None = None, email: str | None = None) -> list[dict]:
         """Perto do limite? O plano de cada pessoa não vem na telemetria, então a régua é o que ela já viveu:
         - teto observado: o que ela tinha gasto nas 5 h anteriores ao primeiro erro 429 (limite) registrado;
         - sem 429, a referência é o próprio recorde de 5 h dela no período.
@@ -136,7 +179,7 @@ class AiUsageService:
         hits: dict[str, list[datetime]] = defaultdict(list)
         for email, when, attrs in self.db.execute(
             select(AiUsageEvent.user_email, AiUsageEvent.occurred_at, AiUsageEvent.attrs).where(
-                AiUsageEvent.occurred_at >= since, AiUsageEvent.event_name == "api_error"
+                *self._scope(AiUsageEvent, since, until, email), AiUsageEvent.event_name == "api_error"
             )
         ):
             try:
@@ -211,9 +254,9 @@ class AiUsageService:
             "pause_recreated_tokens": 0, "read_tool_bytes": 0, "lines_added": 0, "commits": 0, "active_cli_seconds": 0,
         }
 
-    def _add_session_types(self, people: dict[str, dict], since: datetime) -> None:
+    def _add_session_types(self, people: dict[str, dict], since: datetime, until: datetime | None = None, only: str | None = None) -> None:
         for email, start_type in self.db.execute(
-            select(AiUsageSession.user_email, AiUsageSession.start_type).where(AiUsageSession.occurred_at >= since)
+            select(AiUsageSession.user_email, AiUsageSession.start_type).where(*self._scope(AiUsageSession, since, until, only))
         ):
             row = people[_email(email)]
             if start_type == "fresh":
@@ -221,18 +264,18 @@ class AiUsageService:
             else:
                 row["resumed_sessions"] += 1
 
-    def _add_reading(self, people: dict[str, dict], since: datetime) -> None:
+    def _add_reading(self, people: dict[str, dict], since: datetime, until: datetime | None = None, only: str | None = None) -> None:
         for email, size in self.db.execute(
             select(AiUsageToolCall.user_email, AiUsageToolCall.result_size_bytes).where(
-                AiUsageToolCall.occurred_at >= since, AiUsageToolCall.tool_name.in_(READ_TOOLS)
+                *self._scope(AiUsageToolCall, since, until, only), AiUsageToolCall.tool_name.in_(READ_TOOLS)
             )
         ):
             people[_email(email)]["read_tool_bytes"] += size or 0
 
-    def _add_metrics(self, people: dict[str, dict], since: datetime) -> None:
+    def _add_metrics(self, people: dict[str, dict], since: datetime, until: datetime | None = None, only: str | None = None) -> None:
         for email, metric, kind, value in self.db.execute(
             select(AiUsageMetric.user_email, AiUsageMetric.metric, AiUsageMetric.kind, AiUsageMetric.value).where(
-                AiUsageMetric.occurred_at >= since
+                *self._scope(AiUsageMetric, since, until, only)
             )
         ):
             row = people[_email(email)]
@@ -242,3 +285,127 @@ class AiUsageService:
                 row["commits"] += int(value)
             elif metric == "active_time.total" and kind == "cli":
                 row["active_cli_seconds"] += int(value)
+
+    # ------------------------------------------------------------------ tudo de uma pessoa
+    def person_detail(
+        self,
+        email: str,
+        days: int = 30,
+        date_from: date | None = None,
+        date_to: date | None = None,
+        limit: int = 300,
+        now: datetime | None = None,
+    ) -> dict:
+        """Tudo que a telemetria guardou de uma pessoa no período: chamadas, ferramentas, sessões, eventos e contadores.
+
+        Só existe o que o serviço de recebimento grava (números e nomes técnicos); texto de pedidos e respostas nunca é salvo.
+        As listas trazem as `limit` linhas mais recentes; os totais e agrupamentos cobrem o período inteiro.
+        """
+        now = now or datetime.now(UTC)
+        until: datetime | None = None
+        if date_from is not None:
+            since, until = self.day_range(date_from, date_to)
+        else:
+            since = now - timedelta(days=days)
+
+        def scope(model) -> list:
+            return self._scope(model, since, until, email)
+
+        def iso(value: datetime | None) -> str | None:
+            return _aware(value).isoformat() if value else None
+
+        def repo_of(value: str | None) -> str | None:
+            return unquote(value) if value else None
+
+        calls_total = self.db.execute(select(func.count()).select_from(AiUsageCall).where(*scope(AiUsageCall))).scalar_one()
+        recent_calls = self.db.execute(
+            select(AiUsageCall).where(*scope(AiUsageCall)).order_by(AiUsageCall.occurred_at.desc()).limit(limit)
+        ).scalars().all()
+
+        tools = [
+            {
+                "tool_name": name, "uses": uses, "failures": int(failures or 0), "avg_duration_ms": round(avg or 0),
+                "input_bytes": int(in_bytes or 0), "result_bytes": int(out_bytes or 0),
+            }
+            for name, uses, failures, avg, in_bytes, out_bytes in self.db.execute(
+                select(
+                    AiUsageToolCall.tool_name, func.count(), func.sum(1 - func.coalesce(AiUsageToolCall.success, 1)),
+                    func.avg(AiUsageToolCall.duration_ms), func.sum(AiUsageToolCall.input_size_bytes), func.sum(AiUsageToolCall.result_size_bytes),
+                ).where(*scope(AiUsageToolCall)).group_by(AiUsageToolCall.tool_name).order_by(func.count().desc())
+            )
+        ]
+        recent_tools = self.db.execute(
+            select(AiUsageToolCall).where(*scope(AiUsageToolCall)).order_by(AiUsageToolCall.occurred_at.desc()).limit(limit)
+        ).scalars().all()
+
+        starts = self.db.execute(
+            select(AiUsageSession).where(*scope(AiUsageSession)).order_by(AiUsageSession.occurred_at.desc()).limit(limit)
+        ).scalars().all()
+        session_rows = []
+        for sid, first, last, n_calls, total, repo in self.db.execute(
+            select(
+                AiUsageCall.session_id, func.min(AiUsageCall.occurred_at), func.max(AiUsageCall.occurred_at), func.count(),
+                func.sum(AiUsageCall.input_tokens + AiUsageCall.output_tokens + AiUsageCall.cache_read_tokens + AiUsageCall.cache_creation_tokens),
+                func.max(AiUsageCall.repo_name),
+            ).where(*scope(AiUsageCall), AiUsageCall.session_id.is_not(None)).group_by(AiUsageCall.session_id)
+        ):
+            session_rows.append({
+                "session_id": sid, "first_at": iso(first), "last_at": iso(last), "calls": n_calls, "tokens": int(total or 0),
+                "repo_name": repo_of(repo),
+            })
+        session_rows = sorted(session_rows, key=lambda row: row["last_at"] or "", reverse=True)[:limit]
+
+        event_counts = [
+            {"event_name": name, "count": n}
+            for name, n in self.db.execute(
+                select(AiUsageEvent.event_name, func.count()).where(*scope(AiUsageEvent)).group_by(AiUsageEvent.event_name).order_by(func.count().desc())
+            )
+        ]
+        recent_events = self.db.execute(
+            select(AiUsageEvent).where(*scope(AiUsageEvent)).order_by(AiUsageEvent.occurred_at.desc()).limit(limit)
+        ).scalars().all()
+        metrics = [
+            {"metric": metric, "kind": kind, "total": float(total or 0), "records": n}
+            for metric, kind, total, n in self.db.execute(
+                select(AiUsageMetric.metric, AiUsageMetric.kind, func.sum(AiUsageMetric.value), func.count())
+                .where(*scope(AiUsageMetric)).group_by(AiUsageMetric.metric, AiUsageMetric.kind).order_by(AiUsageMetric.metric)
+            )
+        ]
+
+        return {
+            "email": email,
+            "since": since.isoformat(),
+            "until": until.isoformat() if until else None,
+            "limit": limit,
+            "calls_total": calls_total,
+            "calls": [
+                {
+                    "at": iso(c.occurred_at), "model": c.model, "query_source": c.query_source, "effort": c.effort, "speed": c.speed,
+                    "input_tokens": c.input_tokens, "output_tokens": c.output_tokens, "cache_read_tokens": c.cache_read_tokens,
+                    "cache_creation_tokens": c.cache_creation_tokens, "cache_creation_1h_tokens": c.cache_creation_1h_tokens,
+                    "cost_usd": round(c.cost_usd_micros / 1_000_000, 4), "duration_ms": c.duration_ms, "ttft_ms": c.ttft_ms,
+                    "session_id": c.session_id, "repo_name": repo_of(c.repo_name), "app_version": c.app_version, "entrypoint": c.entrypoint,
+                }
+                for c in recent_calls
+            ],
+            "tools": tools,
+            "tool_calls": [
+                {
+                    "at": iso(t.occurred_at), "tool_name": t.tool_name, "success": None if t.success is None else bool(t.success),
+                    "duration_ms": t.duration_ms, "input_size_bytes": t.input_size_bytes, "result_size_bytes": t.result_size_bytes,
+                    "file_path": t.file_path, "session_id": t.session_id,
+                }
+                for t in recent_tools
+            ],
+            "sessions": session_rows,
+            "session_starts": [
+                {"at": iso(row.occurred_at), "start_type": row.start_type, "session_id": row.session_id, "repo_name": repo_of(row.repo_name)}
+                for row in starts
+            ],
+            "event_counts": event_counts,
+            "events": [
+                {"at": iso(e.occurred_at), "event_name": e.event_name, "model": e.model, "attrs": e.attrs, "session_id": e.session_id}
+                for e in recent_events
+            ],
+            "metrics": metrics,
+        }

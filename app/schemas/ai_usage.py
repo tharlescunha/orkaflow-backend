@@ -66,6 +66,8 @@ class AiUsageModelsOfPerson(BaseModel):
 class AiUsageSummary(BaseModel):
     days: int
     since: str
+    until: str | None = Field(None, description="Fim do período quando filtrado por data (exclusivo).")
+    all_people: list[str] = Field(default_factory=list, description="Quem tem chamadas no período, sem o filtro de pessoa.")
     total_tokens: int
     calls: int
     people: list[AiUsagePerson]

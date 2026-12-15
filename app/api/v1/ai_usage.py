@@ -1,3 +1,5 @@
+from datetime import date
+
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
@@ -11,6 +13,27 @@ router = APIRouter(prefix="/ai-usage", tags=["AI Usage"])
 
 
 @router.get("/summary", response_model=AiUsageSummary)
-def ai_usage_summary(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
+def ai_usage_summary(
+    days: int = Query(30, ge=1, le=365),
+    date_from: date | None = Query(None, description="Primeiro dia (Brasília). Com ele, `days` é ignorado."),
+    date_to: date | None = Query(None, description="Último dia (Brasília); sem ele vale só `date_from`."),
+    email: str | None = Query(None, max_length=200, description="Só uma pessoa."),
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin),
+):
     """Consumo de tokens do Claude Code no período, por pessoa, projeto (repositório) e modelo."""
-    return AiUsageService(db).summary(days)
+    return AiUsageService(db).summary(days, date_from=date_from, date_to=date_to, email=email)
+
+
+@router.get("/person")
+def ai_usage_person(
+    email: str = Query(..., max_length=200),
+    days: int = Query(30, ge=1, le=365),
+    date_from: date | None = Query(None),
+    date_to: date | None = Query(None),
+    limit: int = Query(300, ge=10, le=1000),
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin),
+):
+    """Tudo que a telemetria guardou de uma pessoa no período (chamadas, ferramentas, sessões, eventos e contadores)."""
+    return AiUsageService(db).person_detail(email, days, date_from, date_to, limit)
