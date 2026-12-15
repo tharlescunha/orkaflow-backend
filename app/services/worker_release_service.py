@@ -70,6 +70,14 @@ class WorkerReleaseService:
         else:
             row.value = value
 
+    def runtime_clone_url(self, default: str) -> str:
+        """Endereço de onde as máquinas novas baixam o worker (parâmetro `worker-url`, usado no cadastro da máquina).
+
+        É o mesmo link configurado em Configurações > Works. Sem link configurado vale o padrão antigo (`default`).
+        Assim, em redes sem acesso ao GitHub, basta apontar o link do painel para o espelho no Azure DevOps.
+        """
+        return (self._get(KEY_REPO_URL) or "").strip() or default
+
     def set_repo_url(self, url: str | None) -> None:
         clean = (url or "").strip()
         if clean and not re.match(r"^https?://", clean, re.IGNORECASE):

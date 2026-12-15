@@ -173,3 +173,45 @@ class SyncTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WorkerCloneUrlTests(unittest.TestCase):
+    """O endereço que o cadastro da máquina recebe (`worker-url`) segue o link do painel; sem link, o padrão antigo."""
+
+    DEVOPS = "https://dev.azure.com/alzgraos/PPI%20-%20ALZ%20Gr%C3%A3os/_git/REGENTE-WORKER"
+    GITHUB = "https://github.com/tharlescunha/worker-url.git"
+
+    def setUp(self):
+        self.f = Fixture()
+        self.db = self.f.db
+        self.runner = self.f.runner("SRV-NOVA")
+        self.db.commit()
+
+    def _param(self):
+        from app.api.v1 import worker_parameters
+        from app.schemas.worker_parameter import WorkerParameterRequest
+
+        payload = WorkerParameterRequest(uuid=self.runner.uuid, token=self.f.token)
+        return worker_parameters.get_worker_parameter("worker-url", payload, self.db).value
+
+    def test_sem_link_no_painel_continua_o_padrao_antigo(self):
+        self.assertEqual(self._param(), self.GITHUB)
+
+    def test_com_link_no_painel_a_maquina_nova_recebe_o_do_devops(self):
+        WorkerReleaseService(self.db).set_repo_url(self.DEVOPS)
+        self.assertEqual(self._param(), self.DEVOPS)
+
+    def test_link_apagado_volta_ao_padrao(self):
+        svc = WorkerReleaseService(self.db)
+        svc.set_repo_url(self.DEVOPS)
+        svc.set_repo_url(None)
+        self.assertEqual(self._param(), self.GITHUB)
+
+    def test_outro_parametro_inexistente_continua_404(self):
+        from fastapi import HTTPException
+
+        from app.api.v1 import worker_parameters
+        from app.schemas.worker_parameter import WorkerParameterRequest
+
+        with self.assertRaises(HTTPException):
+            worker_parameters.get_worker_parameter("nao-existe", WorkerParameterRequest(uuid=self.runner.uuid, token=self.f.token), self.db)
