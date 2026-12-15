@@ -29,22 +29,27 @@ def describe_wait_reason(repo: TaskRepository, task: Task) -> WaitReason | None:
 
     Devolve o motivo na mesma ordem em que o claim do worker rejeitaria a task, ou None
     quando essas regras não a seguram.
+
+    É só informativo: quem decide de verdade é o claim do worker, que confere de novo COM trava.
+    Por isso aqui a leitura é sem trava (lock=False): o dispatcher e o next-task passam por aqui
+    para cada task em espera a cada ciclo, e a trava de faixa (HOLDLOCK) causava deadlock.
+    Se o resultado ficar velho por um instante, o pior caso é esperar um ciclo a mais.
     """
-    open_task = repo.get_open_task_for_automation(task.automation_id, exclude_task_id=task.id)
+    open_task = repo.get_open_task_for_automation(task.automation_id, exclude_task_id=task.id, lock=False)
     if open_task is not None:
         return WaitReason(
             f"Aguardando a task #{open_task.id} da mesma automação terminar "
             f"(uma task aberta por automação; ela está {open_task.status.value}).",
             "WAIT_AUTOMATION_BUSY",
         )
-    reserved = repo.get_reserved_task_for_exclusive_groups(task.automation_id, exclude_task_id=task.id)
+    reserved = repo.get_reserved_task_for_exclusive_groups(task.automation_id, exclude_task_id=task.id, lock=False)
     if reserved is not None:
         return WaitReason(
             f"Aguardando o grupo exclusivo: a task #{reserved.id} (automação #{reserved.automation_id}) "
             f"está {reserved.status.value} e automações do mesmo grupo não rodam juntas.",
             "WAIT_EXCLUSIVE_GROUP",
         )
-    if repo.has_active_lock_for_exclusive_groups(task.automation_id):
+    if repo.has_active_lock_for_exclusive_groups(task.automation_id, lock=False):
         return WaitReason(
             "Aguardando o grupo exclusivo: outra automação do grupo ainda segura o lock de execução.",
             "WAIT_EXCLUSIVE_GROUP_LOCK",

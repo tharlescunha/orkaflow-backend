@@ -246,7 +246,10 @@ class TaskRepository:
         self,
         automation_id: int,
         exclude_task_id: int | None = None,
+        *,
+        lock: bool = True,
     ) -> Task | None:
+        """Task aberta da automação. `lock=False` é leitura sem trava (só para informar, nunca para decidir)."""
         open_statuses = (
             TaskStatus.WAITING,
             TaskStatus.SCHEDULED,
@@ -260,8 +263,9 @@ class TaskRepository:
             .where(Task.automation_id == automation_id)
             .where(Task.status.in_(open_statuses))
             .order_by(Task.id.desc())
-            .with_hint(Task, "WITH (UPDLOCK, ROWLOCK, HOLDLOCK)", "mssql")
         )
+        if lock:
+            stmt = stmt.with_hint(Task, "WITH (UPDLOCK, ROWLOCK, HOLDLOCK)", "mssql")
         if exclude_task_id is not None:
             stmt = stmt.where(Task.id != exclude_task_id)
 
@@ -271,7 +275,10 @@ class TaskRepository:
         self,
         automation_id: int,
         exclude_task_id: int | None = None,
+        *,
+        lock: bool = True,
     ) -> Task | None:
+        """Task reservada no mesmo grupo exclusivo. `lock=False` é leitura sem trava (só para informar)."""
         reserved_statuses = (
             TaskStatus.WAITING,
             TaskStatus.READY,
@@ -302,14 +309,16 @@ class TaskRepository:
             .where(Task.status.in_(reserved_statuses))
             .where(Task.runner_id.is_not(None))
             .order_by(Task.id.desc())
-            .with_hint(Task, "WITH (UPDLOCK, ROWLOCK, HOLDLOCK)", "mssql")
         )
+        if lock:
+            stmt = stmt.with_hint(Task, "WITH (UPDLOCK, ROWLOCK, HOLDLOCK)", "mssql")
         if exclude_task_id is not None:
             stmt = stmt.where(Task.id != exclude_task_id)
 
         return self.db.execute(stmt).scalars().first()
 
-    def has_active_lock_for_exclusive_groups(self, automation_id: int) -> bool:
+    def has_active_lock_for_exclusive_groups(self, automation_id: int, *, lock: bool = True) -> bool:
+        """Grupo exclusivo com lock ativo. `lock=False` é leitura sem trava (só para informar)."""
         group_ids_stmt = (
             select(AutomationExclusiveGroupMember.group_id)
             .join(
@@ -329,9 +338,10 @@ class TaskRepository:
             .where(Lock.lock_key.in_(lock_keys))
             .where(Lock.active == True)
             .where(Lock.released_at.is_(None))
-            .with_hint(Lock, "WITH (UPDLOCK, ROWLOCK, HOLDLOCK)", "mssql")
             .limit(1)
         )
+        if lock:
+            stmt = stmt.with_hint(Lock, "WITH (UPDLOCK, ROWLOCK, HOLDLOCK)", "mssql")
         return self.db.execute(stmt).scalar_one_or_none() is not None
 
     def count_active_for_runner(self, runner_id: int) -> int:
