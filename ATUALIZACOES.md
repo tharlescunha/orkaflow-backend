@@ -30,6 +30,26 @@ Use `--solicitante "Nome"` só quando outra pessoa pediu aquilo. Depois faça o 
 
 ---
 
+## v3.16.0.0 · Geral · 2026-12-17 16:50
+
+**Escala do banco, passo 5: o dispatcher confirma a transação a cada task**
+
+- **Commits:** backend `679c758`
+
+**Problema:** O dispatcher fazia o ciclo inteiro (até 500 tasks) numa transação só e segurava as linhas das tasks até o fim. Ao gravar a máquina na task, esperava a linha da máquina que o claim do worker segura, e o claim esperava a task: deadlock entre os dois.
+
+**Solução:** Cada task pré-vinculada, ou com motivo de espera gravado, é confirmada na hora e solta a própria linha. A regra é a mesma, e a gravação continua condicional para não sobrescrever uma task que o worker assumiu.
+
+<details>
+<summary>Arquivos alterados (2)</summary>
+
+- `M` backend · `app/services/dispatch_service.py`
+- `A` backend · `tests/test_dispatch_confirma_por_task.py`
+
+</details>
+
+---
+
 ## v3.15.1.0 · Melhoria · 2026-12-17 16:03
 
 **AI Usage: sessões sem projeto podem ser ligadas a um projeto**
