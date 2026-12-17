@@ -101,3 +101,10 @@ da transação (nível SERIALIZABLE). Duas requisições na mesma região se seg
   - **Como desfazer:** voltar o commit do passo (só código; nenhuma migração, nenhum dado do banco mexido).
   - **Como medir depois de publicar:** deadlocks em 15 min no Database Status; espera por trava no Query Store
     (consultas 491 e 533 devem cair).
+- **16/12/2026 — Medição do passo 1 (só leitura).** Contador acumulado do SQL Server: 5.123 (eram 4.828 antes de
+  publicar; +295 em cerca de 32 h, média de ~9 por hora). Database Status, última hora (Azure Monitor, 17h):
+  **17 deadlocks em 60 min** (antes: 19 em 15 min), com CPU média de 6,6% e DTU média de 9%. Noite de 15 para 16
+  (17h30 às 4h50): 40 deadlocks em 11 h, entre 1 e 7 por hora. Leitura: caiu, mas **não zerou**; ainda sobram os
+  deadlocks do claim, da criação de task e dos locks (passos 2 a 4). Ressalva: uma só amostra de cada lado e
+  horários diferentes; o contador acumulado não tem data de início, então serve só como delta.
+  Script: `ia\medir_deadlocks.py` na pasta temporária (só SELECT, login do `az`, sem senha).

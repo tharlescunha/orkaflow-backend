@@ -918,9 +918,13 @@ class WorkerService:
         # Regras de junho/2026 preservadas: uma task aberta por automação e exclusão
         # mútua por grupo exclusivo. (A regra "1 task aberta por runner" foi substituída
         # pela capacidade por modo: N BACKGROUND + 1 FOREGROUND por host.)
+        # Leitura sem trava: quem garante "uma task aberta por automação" é o índice único
+        # uq_tasks_one_open_per_automation. Com HOLDLOCK esta consulta travava uma faixa de `tasks`
+        # até o fim do claim e causava deadlock com a criação de tasks (plano de escala do banco, passo 2).
         if self.task_repository.get_open_task_for_automation(
             task.automation_id,
             exclude_task_id=task.id,
+            lock=False,
         ):
             self.db.rollback()
             raise ValidationException("Automacao ja possui outra task aberta.")
