@@ -30,6 +30,385 @@ Use `--solicitante "Nome"` só quando outra pessoa pediu aquilo. Depois faça o 
 
 ---
 
+## v3.15.1.0 · Melhoria · 2026-12-17 16:03
+
+**AI Usage: sessões sem projeto podem ser ligadas a um projeto**
+
+- **Commits:** backend `bbc078e` · frontend `9b1acbb`
+
+**Problema:** Sessões em pasta sem Git ou sem remoto apareciam como 'sem projeto identificado' e a correção dependia de rodar um script no computador de quem pediu.
+
+**Solução:** Nova seção 'Sessões sem projeto': o administrador marca as sessões e liga a um projeto (ou limpa). Só mudam linhas sem repositório Git, e dá para trocar depois.
+
+<details>
+<summary>Arquivos alterados (8)</summary>
+
+- `M` backend · `app/api/v1/ai_usage.py`
+- `M` backend · `app/integration/api_guide.py`
+- `M` backend · `app/schemas/ai_usage.py`
+- `M` backend · `app/services/ai_usage_service.py`
+- `A` backend · `tests/test_ai_usage_sessoes_sem_projeto.py`
+- `M` frontend · `src/pages/ai-usage/ai-usage-page.tsx`
+- `A` frontend · `src/pages/ai-usage/ai-usage-unassigned.tsx`
+- `M` frontend · `src/services/api/ai-usage.ts`
+
+</details>
+
+---
+
+## v3.15.0.0 · Geral · 2026-12-17 15:25
+
+**Escala do banco, passo 4: locks sem trava de faixa**
+
+- **Commits:** backend `fac6665`
+
+**Problema:** Duas máquinas pegando tasks do mesmo grupo exclusivo conferiam o lock do grupo com trava de faixa e depois gravavam o lock, uma travando a outra (deadlock).
+
+**Solução:** A conferência passou a ser sem trava na aquisição do lock, na varredura da fila e no claim. Quem decide a corrida é o índice único de locks, com a mesma recusa de antes.
+
+<details>
+<summary>Arquivos alterados (5)</summary>
+
+- `M` backend · `app/repositories/lock_repository.py`
+- `M` backend · `app/services/lock_service.py`
+- `M` backend · `app/services/worker_service.py`
+- `M` backend · `tests/test_claim_sem_trava.py`
+- `A` backend · `tests/test_locks_sem_trava.py`
+
+</details>
+
+---
+
+## v3.14.2.0 · Melhoria · 2026-12-17 13:59
+
+**AI Usage: histórico de estouros de limite e projeção até o limite**
+
+- **Commits:** backend `2cafa1c` · frontend `9b1e4b3`
+
+**Problema:** A tela mostrava quantos erros de limite (429) houve, mas não quando, nem quanto cada pessoa tinha gasto antes, nem quanto tempo faltava para o próximo.
+
+**Solução:** Nova seção 'Estouros de limite' (quando, pessoa, modelo, projeto e gasto antes de cada 429) e a coluna 'Ao ritmo atual', que estima as horas até o limite de quem já levou um 429.
+
+<details>
+<summary>Arquivos alterados (6)</summary>
+
+- `M` backend · `app/schemas/ai_usage.py`
+- `M` backend · `app/services/ai_usage_service.py`
+- `A` backend · `tests/test_ai_usage_estouros_e_projecao.py`
+- `M` frontend · `src/pages/ai-usage/ai-usage-page.tsx`
+- `M` frontend · `src/pages/ai-usage/ai-usage-risk.tsx`
+- `M` frontend · `src/services/api/ai-usage.ts`
+
+</details>
+
+---
+
+## v3.14.1.0 · Melhoria · 2026-12-17 11:17
+
+**Telemetria: guarda tudo que a máquina envia (menos o texto) e lista da pessoa paginada**
+
+- **Commits:** backend `c038e27`, `558532f` · frontend `e090c5e`
+
+**Problema:** A telemetria descartava vários campos que a máquina envia, as sessões em pasta sem Git chegavam sem projeto e a lista de tudo da pessoa travava a tela por não ter paginação.
+
+**Solução:** Passou a gravar tudo que chega (plano, sistema, plugins, ferramentas e demais campos, num campo extra), exceto o texto de pedidos e respostas, com tamanho do pedido e catálogo dos campos. A tela mostra os campos guardados e pagina a lista em 25 linhas, uma aba por vez.
+
+<details>
+<summary>Arquivos alterados (12)</summary>
+
+- `A` backend · `alembic/versions/b5d7f9a1c3e5_ai_usage_extra.py`
+- `M` backend · `app/api/v1/ai_usage.py`
+- `M` backend · `app/integration/api_guide.py`
+- `M` backend · `app/models/ai_usage.py`
+- `M` backend · `app/services/ai_usage_service.py`
+- `M` backend · `app/services/telemetry_ingest_service.py`
+- `M` backend · `tests/test_ai_usage_filtros.py`
+- `A` backend · `tests/test_telemetria_guarda_tudo.py`
+- `M` backend · `tests/test_telemetry_ingest.py`
+- `A` backend · `tests/test_telemetry_projeto_e_campos.py`
+- `M` frontend · `src/pages/ai-usage/ai-usage-person.tsx`
+- `M` frontend · `src/services/api/ai-usage.ts`
+
+</details>
+
+---
+
+## v3.14.0.0 · Geral · 2026-12-17 09:30
+
+**Escala do banco, passo 3: a criação de task confere sem trava e trata o índice único**
+
+- **Commits:** backend `857d72f`
+
+**Problema:** A criação de task (agendador, tela, retentativa e gatilhos) procurava a task aberta com trava de faixa. Duas criações ao mesmo tempo travavam uma à outra e uma delas caía por deadlock.
+
+**Solução:** A conferência ficou sem trava e o erro do índice único virou a mesma recusa de antes ('já existe task aberta'). Na medição depois do deploy, a consulta com trava não apareceu mais entre as vítimas de deadlock.
+
+<details>
+<summary>Arquivos alterados (9)</summary>
+
+- `M` backend · `app/repositories/task_repository.py`
+- `M` backend · `app/services/automation_trigger_service.py`
+- `M` backend · `app/services/input_trigger_service.py`
+- `M` backend · `app/services/retry_service.py`
+- `M` backend · `app/services/scheduler_engine_service.py`
+- `M` backend · `app/services/task_service.py`
+- `A` backend · `docs/DESENHO_PASSO3_CRIACAO_DE_TASK_2026-12-17.md`
+- `M` backend · `docs/PLANO_ESCALA_BANCO_2026-12-15.md`
+- `A` backend · `tests/test_criacao_task_sem_trava.py`
+
+</details>
+
+---
+
+## v3.13.0.0 · Geral · 2026-12-17 08:47
+
+**Escala do banco, passo 2: o claim do worker confere outra task aberta sem trava**
+
+- **Commits:** backend `1029f54`
+
+**Problema:** O claim do worker conferia 'já existe outra task aberta' com trava de faixa (HOLDLOCK), que travava a criação de tasks e causava deadlock.
+
+**Solução:** A conferência continua, com a mesma mensagem, mas sem a trava. A regra de uma task aberta por automação é garantida pelo índice único do banco.
+
+<details>
+<summary>Arquivos alterados (4)</summary>
+
+- `M` backend · `app/services/worker_service.py`
+- `A` backend · `docs/DESENHO_PASSO2_CLAIM_SEM_TRAVA_2026-12-16.md`
+- `M` backend · `docs/PLANO_ESCALA_BANCO_2026-12-15.md`
+- `A` backend · `tests/test_claim_sem_trava.py`
+
+</details>
+
+---
+
+## v3.12.4.0 · Melhoria · 2026-12-15 21:25
+
+**Pacote do worker entregue pelo Regente, sem Git**
+
+- **Commits:** backend `b002d96`, `049cb05` · worker `24708c1`, `5b84ac1`, `bfbd107`, `92b53a0`, `8ed446d`, `a33c918`
+
+**Problema:** As máquinas atualizavam o worker pelo Git, e máquinas sem acesso ao GitHub ficavam desatualizadas. Trocar tudo de uma vez também derrubava o worker em máquinas com proteção de rede.
+
+**Solução:** O Regente passou a entregar o worker num pacote .zip (rotas info e download, desligadas por padrão) com marcador de commit. O launcher atualiza por ele, troca só os arquivos que mudaram, nunca cria .bat e espera 30 s depois da troca; o Git fica como reserva.
+
+<details>
+<summary>Arquivos alterados (14)</summary>
+
+- `M` backend · `app/api/router.py`
+- `M` backend · `app/api/v1/settings.py`
+- `A` backend · `app/api/v1/worker_package.py`
+- `M` backend · `app/integration/api_guide.py`
+- `M` backend · `app/schemas/worker_release.py`
+- `A` backend · `app/services/worker_package_service.py`
+- `A` backend · `docs/DESENHO_LAUNCHER_COM_PACOTE_2026-12-15.md`
+- `A` backend · `docs/DESENHO_PACOTE_DO_WORKER_2026-12-15.md`
+- `M` backend · `docs/PLANO_ESCALA_BANCO_2026-12-15.md`
+- `A` backend · `tests/test_worker_package.py`
+- `M` worker · `app/runtime/launcher.py`
+- `A` worker · `app/runtime/package_update.py`
+- `M` worker · `app/runtime/self_update.py`
+- `A` worker · `tests/test_package_update.py`
+
+</details>
+
+---
+
+## v3.12.3.0 · Melhoria · 2026-12-15 17:09
+
+**Worker: launcher em Python como alternativa ao iniciar_worker.bat**
+
+- **Commits:** worker `671cd29`
+
+**Problema:** O antivírus apagava ou bloqueava o iniciar_worker.bat e a máquina ficava sem iniciar o worker.
+
+**Solução:** Launcher em Python como alternativa ao .bat. O atalho passa a usá-lo se o .bat for removido.
+
+<details>
+<summary>Arquivos alterados (4)</summary>
+
+- `M` worker · `app/installer/runner_registration.py`
+- `M` worker · `app/installer/setup_window.py`
+- `A` worker · `app/runtime/launcher.py`
+- `A` worker · `tests/test_launcher.py`
+
+</details>
+
+---
+
+## v3.12.2.0 · Melhoria · 2026-12-15 16:50
+
+**Cadastro da máquina recebe o link do worker configurado no painel**
+
+- **Commits:** backend `2533f2c`
+
+**Problema:** Era preciso informar o repositório do worker à mão em cada máquina, e isso não permitia usar o Azure DevOps sem o GitHub.
+
+**Solução:** O cadastro da máquina passou a receber o link do worker configurado no painel, o que permite atualizar o worker a partir do Azure DevOps.
+
+<details>
+<summary>Arquivos alterados (3)</summary>
+
+- `M` backend · `app/api/v1/worker_parameters.py`
+- `M` backend · `app/services/worker_release_service.py`
+- `M` backend · `tests/test_worker_release_and_sync.py`
+
+</details>
+
+---
+
+## v3.12.1.0 · Melhoria · 2026-12-15 15:49
+
+**AI Usage: filtros de data e pessoa, com tudo que a telemetria guardou da pessoa**
+
+- **Commits:** backend `3299686` · frontend `40167e4`
+
+**Problema:** A tela só mostrava os últimos dias corridos e não deixava ver o detalhe de uma pessoa.
+
+**Solução:** Filtros Hoje, Ontem e intervalo de datas (dias de Brasília) e por pessoa, e um painel com chamadas, ferramentas, sessões, eventos e contadores da pessoa.
+
+<details>
+<summary>Arquivos alterados (7)</summary>
+
+- `M` backend · `app/api/v1/ai_usage.py`
+- `M` backend · `app/schemas/ai_usage.py`
+- `M` backend · `app/services/ai_usage_service.py`
+- `A` backend · `tests/test_ai_usage_filtros.py`
+- `M` frontend · `src/pages/ai-usage/ai-usage-page.tsx`
+- `A` frontend · `src/pages/ai-usage/ai-usage-person.tsx`
+- `M` frontend · `src/services/api/ai-usage.ts`
+
+</details>
+
+---
+
+## v3.12.0.0 · Geral · 2026-12-15 09:19
+
+**Escala do banco, passo 1: motivo de espera sem trava**
+
+- **Commits:** backend `bb624d2`
+
+**Problema:** O cálculo do motivo de espera da task pedia trava de faixa (HOLDLOCK) para cada task em espera a cada ciclo, e isso causava deadlocks (19 em 15 minutos no Database Status).
+
+**Solução:** O motivo de espera passou a ler sem trava, só para informar. A regra de quem pode rodar continua a mesma.
+
+<details>
+<summary>Arquivos alterados (4)</summary>
+
+- `M` backend · `app/repositories/task_repository.py`
+- `M` backend · `app/services/queue_reasons.py`
+- `A` backend · `docs/PLANO_ESCALA_BANCO_2026-12-15.md`
+- `A` backend · `tests/test_leitura_sem_trava.py`
+
+</details>
+
+---
+
+## v3.11.1.0 · Melhoria · 2026-12-15 08:45
+
+**Health: contagem por situação no modo Foco**
+
+- **Commits:** frontend `15ede85`, `c474b72`, `19d2c92`
+
+**Problema:** O modo Foco do Health mostrava só o total de máquinas, sem dizer quantas estavam OK, rodando, em atenção ou com erro.
+
+**Solução:** A barra do modo Foco passou a mostrar a contagem por situação (OK, Rodando, Atenção, Erro), em texto simples no estilo do total.
+
+<details>
+<summary>Arquivos alterados (1)</summary>
+
+- `M` frontend · `src/pages/health/automation-health-page.tsx`
+
+</details>
+
+---
+
+## v3.11.0.0 · Geral · 2026-12-13 20:20
+
+**Índice em tasks para o alerta de falhas seguidas**
+
+- **Commits:** backend `710cd16`
+
+**Problema:** A consulta do alerta de falhas seguidas de um agendamento varria tasks demais e pesava no banco.
+
+**Solução:** Índice em tasks (agendamento, situação e id) para o alerta ler só o que precisa.
+
+<details>
+<summary>Arquivos alterados (1)</summary>
+
+- `A` backend · `alembic/versions/a4c8e1f3b7d9_tasks_schedule_status_index.py`
+
+</details>
+
+---
+
+## v3.10.5.0 · Melhoria · 2026-12-13 16:46
+
+**AI Usage: risco de estourar o limite e modelo por pessoa**
+
+- **Commits:** backend `3317a5b`, `ab31980` · frontend `5af8d15`, `c1de5cb`
+
+**Problema:** A tela de uso de IA só mostrava totais de tokens. Não dizia quem estava perto do limite, quem já estourou nem se o modelo que cada pessoa usa combina com o trabalho dela.
+
+**Solução:** Novo card de risco por pessoa (situação, últimas 5 horas, recorde de 5 horas, 7 dias e erros de limite 429), com início dos dados, e a leitura de modelo por pessoa com sugestão.
+
+<details>
+<summary>Arquivos alterados (6)</summary>
+
+- `M` backend · `app/schemas/ai_usage.py`
+- `M` backend · `app/services/ai_usage_service.py`
+- `M` backend · `tests/test_telemetry_ingest.py`
+- `M` frontend · `src/pages/ai-usage/ai-usage-page.tsx`
+- `A` frontend · `src/pages/ai-usage/ai-usage-risk.tsx`
+- `M` frontend · `src/services/api/ai-usage.ts`
+
+</details>
+
+---
+
+## v3.10.4.0 · Melhoria · 2026-12-13 16:22
+
+**Containers: detalhe em página cheia**
+
+- **Commits:** frontend `f1596e4`
+
+**Problema:** O detalhe de um container abria num painel lateral pequeno, ruim para ver a tela do robô, o consumo e o log.
+
+**Solução:** O detalhe virou uma página cheia, com a tela grande do container, CPU e memória, os dados e o log da task.
+
+<details>
+<summary>Arquivos alterados (3)</summary>
+
+- `M` frontend · `src/app/router/index.tsx`
+- `A` frontend · `src/pages/containers/container-detail-page.tsx`
+- `M` frontend · `src/pages/containers/containers-live.tsx`
+
+</details>
+
+---
+
+## v3.10.3.0 · Melhoria · 2026-12-13 14:58
+
+**Container: o robô declara a imagem base no próprio repositório**
+
+- **Commits:** worker `38dbaf5`
+
+**Problema:** Para o robô rodar em container, a imagem base precisava ser configurada no servidor, separada do código do robô.
+
+**Solução:** O robô passou a declarar a imagem base no arquivo orka.container.json, dentro do próprio repositório, sem configurar nada no servidor.
+
+<details>
+<summary>Arquivos alterados (4)</summary>
+
+- `M` worker · `app/runtime/container_build.py`
+- `M` worker · `app/runtime/task_executor.py`
+- `M` worker · `linux/ROTEIRO_MAQUINA_LINUX.md`
+- `M` worker · `tests/test_container_build.py`
+
+</details>
+
+---
+
 ## v3.10.2.1 · Correção · 2026-12-12 19:32
 
 **Sync do worker: poucas consultas em vez de uma leva por robô vinculado**
