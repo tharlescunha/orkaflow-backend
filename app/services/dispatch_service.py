@@ -50,12 +50,31 @@ class DispatchService:
 
     BATCH_LIMIT = 500
 
+    def _commit_step(self, *, force: bool = False) -> None:
+        """Confirma o que a task do laço gravou, para soltar a linha dela na hora (plano de escala do banco, passo 5).
+
+        Antes o ciclo inteiro (até 500 tasks) era uma transação só: o dispatcher segurava as linhas das tasks até o fim e,
+        ao gravar `runner_id`, esperava a linha da máquina que o claim do worker segura. O claim, por sua vez, esperava a
+        task: deadlock. Agora cada task segura a própria linha só por um instante. Sem nada a gravar, não confirma."""
+        if force or self.db.new or self.db.dirty or self.db.deleted:
+            self.db.commit()
+
     def __init__(self, db: Session):
         self.db = db
         self.capacity = CapacityService(db)
         self.task_repo = TaskRepository(db)
 
     def dispatch_pending_tasks(self) -> int:
+        # Sem expirar os objetos a cada confirmação: as tasks e as máquinas lidas no começo continuam valendo no ciclo
+        # (a gravação da pré-vinculação é condicional), e não vira uma consulta nova por objeto.
+        previous = self.db.expire_on_commit
+        self.db.expire_on_commit = False
+        try:
+            return self._dispatch_pending_tasks()
+        finally:
+            self.db.expire_on_commit = previous
+
+    def _dispatch_pending_tasks(self) -> int:
         now = datetime.now(UTC)
 
         stmt = (
@@ -98,6 +117,7 @@ class DispatchService:
             reason = describe_wait_reason(self.task_repo, task)
             if reason is not None:
                 set_waiting_reason(self.db, task, reason, source=TaskLogSource.DISPATCHER)
+                self._commit_step()
                 continue
 
             candidates = []
@@ -122,6 +142,7 @@ class DispatchService:
                     ),
                     source=TaskLogSource.DISPATCHER,
                 )
+                self._commit_step()
                 continue
 
             runner = min(
@@ -158,6 +179,7 @@ class DispatchService:
                 event_code="DISPATCH_PINNED",
                 runner_id=runner.id,
             )
+            self._commit_step(force=True)
 
             pinned[(runner.id, mode)] += 1
             dispatched += 1
