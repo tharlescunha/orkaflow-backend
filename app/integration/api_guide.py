@@ -3534,6 +3534,17 @@ GUIDE.update({
             "ignored_events": [{"source": "log", "name": "mcp_server_connection", "count": 3}],
         },
     },
+    "GET /api/v1/ai-usage/unassigned-sessions": {
+        "summary": "Sessões do Claude Code sem projeto, para ligar a um projeto",
+        "description": "Lista, no período (`days` ou `date_from`/`date_to`) e para uma pessoa opcional (`email`), as sessões que não vieram de um repositório Git (sem endereço de repositório) e por isso aparecem como \"sem projeto\". Cada sessão traz pessoa, início e fim, chamadas, tokens, modelo mais usado e aplicativo. Com `include_assigned=true` entram também as que já receberam um nome à mão. Pagina com `limit` e `offset` e devolve `known_projects`, os nomes de projeto já existentes.\n\nExige `Authorization: Bearer <token>` de um **administrador** (role legada `admin` ou perfil com a permissão `users:admin`); outros usuários recebem 403.",
+        "example_response": {"total": 1, "limit": 25, "offset": 0, "tokens_total": 1200000, "sessions": [{"session_id": "a1b2c3", "email": "analista@empresa.com.br", "calls": 40, "tokens": 1200000, "repo_name": None}], "known_projects": ["orkaflow-backend"]},
+    },
+    "POST /api/v1/ai-usage/assign-project": {
+        "summary": "Liga sessões do Claude Code a um projeto",
+        "description": "Grava o nome do projeto (`repo_name`) nas linhas de telemetria das sessões informadas (`session_ids`, até 200), nas cinco tabelas, numa transação. Só muda linhas **sem repositório Git**; sessões com repositório nunca são alteradas. `repo_name` vazio ou ausente limpa o nome. Repetir a chamada não muda nada além do primeiro efeito. Nome com mais de 200 caracteres, com caracteres de controle ou começando com `??` é recusado (422).\n\nExige `Authorization: Bearer <token>` de um **administrador** (role legada `admin` ou perfil com a permissão `users:admin`); outros usuários recebem 403.",
+        "example_request": {"session_ids": ["a1b2c3"], "repo_name": "Sistema ELO"},
+        "example_response": {"repo_name": "Sistema ELO", "sessions": 1, "rows_changed": {"ai_usage_calls": 40}, "rows_total": 40},
+    },
     "GET /api/v1/ai-usage/person": {
         "summary": "Detalhe de uma pessoa no consumo do Claude Code",
         "description": "Tudo que a telemetria guardou de uma pessoa (`email`, ou `(sem e-mail)`) no período: chamadas, ferramentas, sessões, eventos e contadores. O período é `days` (padrão 30) ou `date_from` e `date_to` (dias de Brasília); `limit` e `offset` paginam as listas (mais recentes primeiro) e `section` (`calls`, `tools`, `sessions`, `events` ou `metrics`) consulta só uma aba. Guarda tudo que a máquina envia (campos extras em `extra`/`attrs`), menos o texto dos pedidos e das respostas, que nunca é salvo.\n\nExige `Authorization: Bearer <token>` de um **administrador** (role legada `admin` ou perfil com a permissão `users:admin`); outros usuários recebem 403.",

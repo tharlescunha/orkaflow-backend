@@ -89,3 +89,8 @@ class AiUsageSummary(BaseModel):
     risk: list[AiUsageRisk] = []
     limit_history: list[AiUsageLimitHit] = []
     models_by_person: list[AiUsageModelsOfPerson] = []
+
+
+class AiUsageAssignProject(BaseModel):
+    session_ids: list[str] = Field(min_length=1, max_length=200, description="Sessões a ligar (até 200).")
+    repo_name: str | None = Field(None, max_length=200, description="Nome do projeto; vazio ou ausente limpa o nome.")

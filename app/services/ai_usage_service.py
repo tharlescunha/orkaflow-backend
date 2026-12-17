@@ -14,9 +14,10 @@ from datetime import UTC, date, datetime, time, timedelta
 from urllib.parse import unquote
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from app.core.exceptions import ValidationException
 from app.models.ai_usage import AiUsageCall, AiUsageEvent, AiUsageMetric, AiUsageSession, AiUsageToolCall
 
 BRT = ZoneInfo("America/Sao_Paulo")
@@ -452,3 +453,110 @@ class AiUsageService:
             ],
             "metrics": metrics,
         }
+
+    # ------------------------------------------------------------------ sessões sem projeto
+    MAX_ASSIGN_SESSIONS = 200
+    PROJECT_MODELS = (AiUsageCall, AiUsageToolCall, AiUsageSession, AiUsageEvent, AiUsageMetric)
+
+    def unassigned_sessions(
+        self,
+        days: int = 30,
+        date_from: date | None = None,
+        date_to: date | None = None,
+        email: str | None = None,
+        include_assigned: bool = False,
+        limit: int = 25,
+        offset: int = 0,
+        now: datetime | None = None,
+    ) -> dict:
+        """Sessões que não vieram de um repositório Git (sem endereço do repositório) e podem ser ligadas a um projeto.
+
+        Por padrão só as sem nome de projeto; com `include_assigned` entram também as que já receberam um nome à mão
+        (para trocar ou limpar). Sessões com repositório Git nunca aparecem aqui."""
+        now = now or datetime.now(UTC)
+        until: datetime | None = None
+        if date_from is not None:
+            since, until = self.day_range(date_from, date_to)
+        else:
+            since = now - timedelta(days=days)
+
+        having = [func.max(AiUsageCall.repo_url).is_(None)]
+        if not include_assigned:
+            having.append(func.max(AiUsageCall.repo_name).is_(None))
+        grouped = (
+            select(
+                AiUsageCall.session_id, func.max(AiUsageCall.user_email), func.min(AiUsageCall.occurred_at),
+                func.max(AiUsageCall.occurred_at), func.count(), func.max(AiUsageCall.repo_name), func.max(AiUsageCall.entrypoint),
+                func.sum(AiUsageCall.input_tokens + AiUsageCall.output_tokens + AiUsageCall.cache_read_tokens + AiUsageCall.cache_creation_tokens),
+            )
+            .where(*self._scope(AiUsageCall, since, until, email), AiUsageCall.session_id.is_not(None))
+            .group_by(AiUsageCall.session_id)
+            .having(*having)
+        )
+        rows = self.db.execute(grouped).all()
+        rows.sort(key=lambda r: _aware(r[3]), reverse=True)
+        top_models = {}
+        page = rows[offset : offset + limit]
+        if page:
+            ids = [r[0] for r in page]
+            for sid, model, tokens in self.db.execute(
+                select(AiUsageCall.session_id, AiUsageCall.model, func.sum(AiUsageCall.input_tokens + AiUsageCall.output_tokens
+                       + AiUsageCall.cache_read_tokens + AiUsageCall.cache_creation_tokens))
+                .where(AiUsageCall.session_id.in_(ids)).group_by(AiUsageCall.session_id, AiUsageCall.model)
+            ):
+                best = top_models.get(sid)
+                if best is None or int(tokens or 0) > best[1]:
+                    top_models[sid] = (model, int(tokens or 0))
+        known = self.db.execute(
+            select(AiUsageCall.repo_name).where(AiUsageCall.repo_name.is_not(None)).distinct()
+        ).scalars().all()
+        return {
+            "total": len(rows),
+            "limit": limit,
+            "offset": offset,
+            "tokens_total": sum(int(r[7] or 0) for r in rows),
+            "sessions": [
+                {
+                    "session_id": sid, "email": _email(who), "first_at": _aware(first).isoformat(), "last_at": _aware(last).isoformat(),
+                    "calls": n, "tokens": int(tokens or 0), "repo_name": unquote(repo) if repo else None, "entrypoint": entry,
+                    "model": top_models.get(sid, (None, 0))[0],
+                }
+                for sid, who, first, last, n, repo, entry, tokens in page
+            ],
+            "known_projects": sorted({unquote(name) for name in known if name and not name.startswith("??")}, key=str.lower),
+        }
+
+    @staticmethod
+    def clean_project_name(value: str | None) -> str | None:
+        """Nome de projeto válido, ou None para limpar. Rejeita lixo de pasta temporária ("??") e caracteres de controle."""
+        if value is None:
+            return None
+        name = " ".join(value.split())
+        if not name:
+            return None
+        if len(name) > 200 or name.startswith("??") or any(ord(ch) < 32 for ch in value):
+            raise ValidationException("Nome de projeto inválido: use até 200 caracteres, sem controle e sem começar com '??'.")
+        return name
+
+    def assign_project(self, session_ids: list[str], repo_name: str | None) -> dict:
+        """Grava o nome do projeto nas linhas das sessões, só onde não há repositório Git (repo_url vazio).
+
+        `repo_name` vazio limpa o nome (a sessão volta a "sem projeto"). Repetir a chamada não muda nada além do primeiro efeito."""
+        ids = sorted({sid.strip() for sid in session_ids if sid and sid.strip()})
+        if not ids:
+            raise ValidationException("Informe pelo menos uma sessão.")
+        if len(ids) > self.MAX_ASSIGN_SESSIONS:
+            raise ValidationException(f"No máximo {self.MAX_ASSIGN_SESSIONS} sessões por vez.")
+        name = self.clean_project_name(repo_name)
+
+        changed: dict[str, int] = {}
+        for model in self.PROJECT_MODELS:
+            result = self.db.execute(
+                update(model)
+                .where(model.session_id.in_(ids), model.repo_url.is_(None))
+                .values(repo_name=name)
+                .execution_options(synchronize_session=False)
+            )
+            changed[model.__tablename__] = result.rowcount or 0
+        self.db.commit()
+        return {"repo_name": name, "sessions": len(ids), "rows_changed": changed, "rows_total": sum(changed.values())}
