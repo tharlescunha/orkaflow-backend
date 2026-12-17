@@ -29,6 +29,7 @@ WINDOW = timedelta(hours=5)  # janela de uso do plano
 WEEK = timedelta(days=7)  # janela semanal: só para acompanhar, não muda a situação da pessoa
 RISK_NEAR = 80
 RISK_WATCH = 50
+RATE_SPAN = timedelta(hours=2)  # janela do ritmo atual usada na projeção
 
 
 def _email(value: str | None) -> str:
@@ -129,6 +130,7 @@ class AiUsageService:
         self._add_metrics(people, since, until, email)
 
         ranked = sorted(people.items(), key=lambda item: item[1]["tokens"], reverse=True)
+        risk, limit_history = self._risk(calls, since, now, until, email)
         return {
             "days": days,
             "since": since.isoformat(),
@@ -144,7 +146,8 @@ class AiUsageService:
             ),
             "models": sorted(({"model": name, **d} for name, d in models.items()), key=lambda m: m["tokens"], reverse=True),
             "data_since": min(_aware(c.occurred_at) for c in calls).isoformat() if calls else None,
-            "risk": self._risk(calls, since, now, until, email),
+            "risk": risk,
+            "limit_history": limit_history,
             "models_by_person": self._models_by_person(calls),
         }
 
@@ -166,7 +169,7 @@ class AiUsageService:
         rows = self.db.execute(select(AiUsageCall.user_email).where(*self._scope(AiUsageCall, since, until, None)).distinct()).scalars().all()
         return sorted({_email(value) for value in rows})
 
-    def _risk(self, calls: list[AiUsageCall], since: datetime, now: datetime, until: datetime | None = None, email: str | None = None) -> list[dict]:
+    def _risk(self, calls: list[AiUsageCall], since: datetime, now: datetime, until: datetime | None = None, email: str | None = None) -> tuple[list[dict], list[dict]]:
         """Perto do limite? O plano de cada pessoa não vem na telemetria, então a régua é o que ela já viveu:
         - teto observado: o que ela tinha gasto nas 5 h anteriores ao primeiro erro 429 (limite) registrado;
         - sem 429, a referência é o próprio recorde de 5 h dela no período.
@@ -177,8 +180,9 @@ class AiUsageService:
             by_person[_email(call.user_email)].append((_aware(call.occurred_at), tokens))
 
         hits: dict[str, list[datetime]] = defaultdict(list)
-        for email, when, attrs in self.db.execute(
-            select(AiUsageEvent.user_email, AiUsageEvent.occurred_at, AiUsageEvent.attrs).where(
+        hit_rows: list[tuple[str, datetime, str | None, str | None]] = []
+        for who, when, attrs, model, repo in self.db.execute(
+            select(AiUsageEvent.user_email, AiUsageEvent.occurred_at, AiUsageEvent.attrs, AiUsageEvent.model, AiUsageEvent.repo_name).where(
                 *self._scope(AiUsageEvent, since, until, email), AiUsageEvent.event_name == "api_error"
             )
         ):
@@ -187,8 +191,10 @@ class AiUsageService:
             except (ValueError, AttributeError):
                 continue
             if status == 429:
-                hits[_email(email)].append(_aware(when))
-                by_person.setdefault(_email(email), [])
+                hits[_email(who)].append(_aware(when))
+                hit_rows.append((_email(who), _aware(when), model, unquote(repo) if repo else None))
+                by_person.setdefault(_email(who), [])
+        limit_history = self._limit_history(hit_rows, by_person)
 
         rows = []
         for email, items in by_person.items():
@@ -207,6 +213,11 @@ class AiUsageService:
             pct = round(current / reference * 100) if reference else 0
             peak_pct = round(peak / ceiling * 100) if ceiling else None
             limit_now = any(now - WINDOW <= when <= now for when in person_hits)
+            recent = sum(tokens for when, tokens in items if when > now - RATE_SPAN)
+            rate = round(recent / (RATE_SPAN.total_seconds() / 3600))
+            hours_left = None
+            if ceiling and not limit_now and rate > 0:
+                hours_left = round(max(0, ceiling - current) / rate, 1)
             base = "do ponto em que levou o limite" if ceiling else "do próprio recorde de 5 horas"
             if limit_now:
                 level, reason = "hit", "Levou erro de limite (429) nas últimas 5 horas."
@@ -227,9 +238,26 @@ class AiUsageService:
                 "reference": "teto observado (429)" if ceiling else "recorde de 5 h do período",
                 "current_7d_tokens": week_now, "peak_7d_tokens": week_peak,
                 "peak_7d_at": week_peak_at.isoformat() if week_peak_at else None, "week_ceiling_tokens": week_ceiling,
+                "rate_per_hour_tokens": rate, "projected_hours_to_limit": hours_left,
             })
         order = {"hit": 0, "near": 1, "watch": 2, "ok": 3}
-        return sorted(rows, key=lambda r: (order[r["level"]], -r["current_pct_of_reference"], -r["peak_5h_tokens"]))
+        return sorted(rows, key=lambda r: (order[r["level"]], -r["current_pct_of_reference"], -r["peak_5h_tokens"])), limit_history
+
+    @staticmethod
+    def _limit_history(hit_rows: list[tuple[str, datetime, str | None, str | None]], by_person: dict[str, list[tuple[datetime, int]]]) -> list[dict]:
+        """Um item por erro de limite (429), do mais recente ao mais antigo: o que a pessoa tinha gasto antes dele."""
+        out = []
+        for who, when, model, repo in hit_rows:
+            items = by_person.get(who, [])
+            in_5h = [(t, n) for t, n in items if when - WINDOW < t <= when]
+            first = min((t for t, _ in in_5h), default=None)
+            out.append({
+                "email": who, "at": when.isoformat(), "model": model, "repo_name": repo or NO_REPO,
+                "tokens_5h_before": sum(n for _, n in in_5h),
+                "tokens_7d_before": sum(n for t, n in items if when - WEEK < t <= when),
+                "minutes_into_window": round((when - first).total_seconds() / 60) if first else None,
+            })
+        return sorted(out, key=lambda r: r["at"], reverse=True)
 
     @staticmethod
     def _peak(items: list[tuple[datetime, int]], span: timedelta = WINDOW) -> tuple[int, datetime | None]:

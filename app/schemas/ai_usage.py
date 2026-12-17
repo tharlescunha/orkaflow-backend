@@ -49,6 +49,18 @@ class AiUsageRisk(BaseModel):
     peak_7d_tokens: int = 0
     peak_7d_at: str | None = None
     week_ceiling_tokens: int | None = Field(None, description="Gasto nos 7 dias antes do primeiro 429.")
+    rate_per_hour_tokens: int = Field(0, description="Ritmo das últimas 2 horas, em tokens por hora.")
+    projected_hours_to_limit: float | None = Field(None, description="Estimativa de horas até o teto, só para quem já levou 429 e não está no limite agora.")
+
+
+class AiUsageLimitHit(BaseModel):
+    email: str
+    at: str
+    model: str | None = None
+    repo_name: str
+    tokens_5h_before: int
+    tokens_7d_before: int
+    minutes_into_window: int | None = Field(None, description="Minutos entre a primeira chamada das 5 h anteriores e o erro.")
 
 
 class AiUsagePersonModel(BaseModel):
@@ -75,4 +87,5 @@ class AiUsageSummary(BaseModel):
     models: list[AiUsageModel]
     data_since: str | None = Field(None, description="Primeira chamada recebida no período.")
     risk: list[AiUsageRisk] = []
+    limit_history: list[AiUsageLimitHit] = []
     models_by_person: list[AiUsageModelsOfPerson] = []
