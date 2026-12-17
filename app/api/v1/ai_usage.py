@@ -40,8 +40,13 @@ def ai_usage_person(
     date_from: date | None = Query(None),
     date_to: date | None = Query(None),
     limit: int = Query(300, ge=10, le=1000),
+    offset: int = Query(0, ge=0, le=1_000_000),
+    section: str | None = Query(None, pattern="^(calls|tools|sessions|events|metrics)$"),
     db: Session = Depends(get_db),
     _admin: User = Depends(require_admin),
 ):
-    """Tudo que a telemetria guardou de uma pessoa no período (chamadas, ferramentas, sessões, eventos e contadores)."""
-    return AiUsageService(db).person_detail(email, days, date_from, date_to, limit)
+    """Tudo que a telemetria guardou de uma pessoa no período (chamadas, ferramentas, sessões, eventos e contadores).
+
+    Pagina com `limit` e `offset`; com `section` só uma aba é consultada (a tela abre uma por vez).
+    """
+    return AiUsageService(db).person_detail(email, days, date_from, date_to, limit, offset=offset, section=section)

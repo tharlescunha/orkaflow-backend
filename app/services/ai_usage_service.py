@@ -295,12 +295,19 @@ class AiUsageService:
         date_to: date | None = None,
         limit: int = 300,
         now: datetime | None = None,
+        offset: int = 0,
+        section: str | None = None,
     ) -> dict:
         """Tudo que a telemetria guardou de uma pessoa no período: chamadas, ferramentas, sessões, eventos e contadores.
 
-        Só existe o que o serviço de recebimento grava (números e nomes técnicos); texto de pedidos e respostas nunca é salvo.
-        As listas trazem as `limit` linhas mais recentes; os totais e agrupamentos cobrem o período inteiro.
+        Guarda-se tudo que a máquina envia, menos o texto de pedidos e respostas (que nunca é salvo).
+        As listas trazem `limit` linhas a partir de `offset` (mais recentes primeiro); os totais e agrupamentos cobrem o período
+        inteiro. Com `section` (calls, tools, sessions, events ou metrics) só aquela parte é consultada, para a tela pagar
+        o custo de uma aba por vez.
         """
+        def want(name: str) -> bool:
+            return section is None or section == name
+
         now = now or datetime.now(UTC)
         until: datetime | None = None
         if date_from is not None:
@@ -317,10 +324,14 @@ class AiUsageService:
         def repo_of(value: str | None) -> str | None:
             return unquote(value) if value else None
 
-        calls_total = self.db.execute(select(func.count()).select_from(AiUsageCall).where(*scope(AiUsageCall))).scalar_one()
-        recent_calls = self.db.execute(
-            select(AiUsageCall).where(*scope(AiUsageCall)).order_by(AiUsageCall.occurred_at.desc()).limit(limit)
-        ).scalars().all()
+        def page(model):
+            return select(model).where(*scope(model)).order_by(model.occurred_at.desc(), model.id.desc()).offset(offset).limit(limit)
+
+        def total(model) -> int:
+            return self.db.execute(select(func.count()).select_from(model).where(*scope(model))).scalar_one()
+
+        calls_total = total(AiUsageCall) if want("calls") else 0
+        recent_calls = self.db.execute(page(AiUsageCall)).scalars().all() if want("calls") else []
 
         tools = [
             {
@@ -333,14 +344,12 @@ class AiUsageService:
                     func.avg(AiUsageToolCall.duration_ms), func.sum(AiUsageToolCall.input_size_bytes), func.sum(AiUsageToolCall.result_size_bytes),
                 ).where(*scope(AiUsageToolCall)).group_by(AiUsageToolCall.tool_name).order_by(func.count().desc())
             )
-        ]
-        recent_tools = self.db.execute(
-            select(AiUsageToolCall).where(*scope(AiUsageToolCall)).order_by(AiUsageToolCall.occurred_at.desc()).limit(limit)
-        ).scalars().all()
+        ] if want("tools") else []
+        tool_calls_total = total(AiUsageToolCall) if want("tools") else 0
+        recent_tools = self.db.execute(page(AiUsageToolCall)).scalars().all() if want("tools") else []
 
-        starts = self.db.execute(
-            select(AiUsageSession).where(*scope(AiUsageSession)).order_by(AiUsageSession.occurred_at.desc()).limit(limit)
-        ).scalars().all()
+        starts_total = total(AiUsageSession) if want("sessions") else 0
+        starts = self.db.execute(page(AiUsageSession)).scalars().all() if want("sessions") else []
         session_rows = []
         for sid, first, last, n_calls, total, repo in self.db.execute(
             select(
@@ -348,36 +357,41 @@ class AiUsageService:
                 func.sum(AiUsageCall.input_tokens + AiUsageCall.output_tokens + AiUsageCall.cache_read_tokens + AiUsageCall.cache_creation_tokens),
                 func.max(AiUsageCall.repo_name),
             ).where(*scope(AiUsageCall), AiUsageCall.session_id.is_not(None)).group_by(AiUsageCall.session_id)
-        ):
+        ) if want("sessions") else []:
             session_rows.append({
                 "session_id": sid, "first_at": iso(first), "last_at": iso(last), "calls": n_calls, "tokens": int(total or 0),
                 "repo_name": repo_of(repo),
             })
-        session_rows = sorted(session_rows, key=lambda row: row["last_at"] or "", reverse=True)[:limit]
+        sessions_total = len(session_rows)
+        session_rows = sorted(session_rows, key=lambda row: row["last_at"] or "", reverse=True)[offset : offset + limit]
 
         event_counts = [
             {"event_name": name, "count": n}
             for name, n in self.db.execute(
                 select(AiUsageEvent.event_name, func.count()).where(*scope(AiUsageEvent)).group_by(AiUsageEvent.event_name).order_by(func.count().desc())
             )
-        ]
-        recent_events = self.db.execute(
-            select(AiUsageEvent).where(*scope(AiUsageEvent)).order_by(AiUsageEvent.occurred_at.desc()).limit(limit)
-        ).scalars().all()
+        ] if want("events") else []
+        events_total = sum(item["count"] for item in event_counts)
+        recent_events = self.db.execute(page(AiUsageEvent)).scalars().all() if want("events") else []
         metrics = [
             {"metric": metric, "kind": kind, "total": float(total or 0), "records": n}
             for metric, kind, total, n in self.db.execute(
                 select(AiUsageMetric.metric, AiUsageMetric.kind, func.sum(AiUsageMetric.value), func.count())
                 .where(*scope(AiUsageMetric)).group_by(AiUsageMetric.metric, AiUsageMetric.kind).order_by(AiUsageMetric.metric)
             )
-        ]
+        ] if want("metrics") else []
 
         return {
             "email": email,
             "since": since.isoformat(),
             "until": until.isoformat() if until else None,
             "limit": limit,
+            "offset": offset,
             "calls_total": calls_total,
+            "tool_calls_total": tool_calls_total,
+            "sessions_total": sessions_total,
+            "session_starts_total": starts_total,
+            "events_total": events_total,
             "calls": [
                 {
                     "at": iso(c.occurred_at), "model": c.model, "query_source": c.query_source, "effort": c.effort, "speed": c.speed,
@@ -385,6 +399,7 @@ class AiUsageService:
                     "cache_creation_tokens": c.cache_creation_tokens, "cache_creation_1h_tokens": c.cache_creation_1h_tokens,
                     "cost_usd": round(c.cost_usd_micros / 1_000_000, 4), "duration_ms": c.duration_ms, "ttft_ms": c.ttft_ms,
                     "session_id": c.session_id, "repo_name": repo_of(c.repo_name), "app_version": c.app_version, "entrypoint": c.entrypoint,
+                    "extra": c.extra,
                 }
                 for c in recent_calls
             ],
@@ -393,13 +408,13 @@ class AiUsageService:
                 {
                     "at": iso(t.occurred_at), "tool_name": t.tool_name, "success": None if t.success is None else bool(t.success),
                     "duration_ms": t.duration_ms, "input_size_bytes": t.input_size_bytes, "result_size_bytes": t.result_size_bytes,
-                    "file_path": t.file_path, "session_id": t.session_id,
+                    "file_path": t.file_path, "session_id": t.session_id, "extra": t.extra,
                 }
                 for t in recent_tools
             ],
             "sessions": session_rows,
             "session_starts": [
-                {"at": iso(row.occurred_at), "start_type": row.start_type, "session_id": row.session_id, "repo_name": repo_of(row.repo_name)}
+                {"at": iso(row.occurred_at), "start_type": row.start_type, "session_id": row.session_id, "repo_name": repo_of(row.repo_name), "extra": row.extra}
                 for row in starts
             ],
             "event_counts": event_counts,

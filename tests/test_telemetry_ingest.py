@@ -116,10 +116,14 @@ class IngestTests(unittest.TestCase):
             log("api_request_body", T0, 4, body="SEGREDO-CORPO"),
         ))
         events = {e.event_name: e for e in self.db.query(AiUsageEvent).all()}
-        # user_prompt entra só com o TAMANHO do pedido (prompt_length); o texto nunca.
-        self.assertEqual(sorted(events), ["api_error", "user_prompt"])
-        self.assertEqual(json.loads(events["api_error"].attrs), {"status_code": 429, "attempt": 2})
-        self.assertEqual(json.loads(events["user_prompt"].attrs), {"prompt_length": 14})
+        # Os eventos entram com todos os campos, menos o texto: do pedido só o TAMANHO; da resposta idem; do erro, só o código.
+        self.assertEqual(sorted(events), ["api_error", "api_request_body", "assistant_response", "user_prompt"])
+        error = json.loads(events["api_error"].attrs)
+        self.assertEqual((error["status_code"], error["attempt"]), (429, 2))
+        self.assertNotIn("error", error)
+        self.assertEqual(json.loads(events["user_prompt"].attrs)["prompt_length"], 14)
+        self.assertEqual(json.loads(events["assistant_response"].attrs)["response_length"], 16)
+        self.assertIsNone(events["api_request_body"].attrs and json.loads(events["api_request_body"].attrs).get("body"))
         for model in (AiUsageCall, AiUsageToolCall, AiUsageEvent, AiUsageMetric, AiUsageSession):
             for row in self.db.query(model).all():
                 self.assertNotIn("SEGREDO", " ".join(str(v) for v in row.__dict__.values()))
@@ -127,7 +131,8 @@ class IngestTests(unittest.TestCase):
     def test_unknown_events_and_fields_are_ignored_without_failing(self):
         out = self.svc.ingest_logs(logs_payload(log("evento_novo_do_futuro", T0, 1, campo_novo="x"), {"attributes": []}, api_request(T0, 2, campo_novo=1)))
         self.assertEqual(out["calls"], 1)
-        self.assertGreaterEqual(out["ignored"], 2)
+        self.assertEqual(out["ignored"], 1)  # só o registro sem nome; o evento novo é guardado com os campos dele
+        self.assertEqual(json.loads(self.db.query(AiUsageEvent).one().attrs)["campo_novo"], "x")
 
     def test_metrics_save_sessions_lines_commits_and_active_time(self):
         def point(value, when, **kv):
@@ -141,13 +146,13 @@ class IngestTests(unittest.TestCase):
             {"name": "claude_code.token.usage", "sum": {"dataPoints": [point(999, T0, type="input")]}},
         ]}]}]}
         out = self.svc.ingest_metrics(payload)
-        self.assertEqual((out["sessions"], out["metrics"], out["ignored"]), (1, 4, 1))  # token.usage vem por chamada, não aqui
+        self.assertEqual((out["sessions"], out["metrics"], out["ignored"]), (1, 5, 0))  # token.usage também é guardado (os totais vêm das chamadas)
         self.assertEqual(self.db.query(AiUsageSession).one().start_type, "fresh")
         added = self.db.query(AiUsageMetric).filter_by(metric="lines_of_code.count", kind="added").one()
         self.assertEqual(added.value, 40.0)
         self.assertEqual(self.db.query(AiUsageMetric).filter_by(metric="active_time.total").one().value, 61.5)
         again = self.svc.ingest_metrics(payload)
-        self.assertEqual((again["sessions"], again["metrics"], again["duplicates"]), (0, 0, 5))
+        self.assertEqual((again["sessions"], again["metrics"], again["duplicates"]), (0, 0, 6))
 
     def test_batch_over_the_limit_is_rejected(self):
         with mock.patch("app.services.telemetry_ingest_service.MAX_RECORDS_PER_REQUEST", 2):

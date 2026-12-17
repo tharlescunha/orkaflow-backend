@@ -122,6 +122,23 @@ class DetalheDaPessoaTests(unittest.TestCase):
         self.assertEqual(len(d["calls"]), 1)
         self.assertEqual(d["calls_total"], 2)
 
+    def test_paginacao_com_offset_e_totais(self):
+        primeira = self.svc.person_detail("ana@empresa.com.br", date_from=date(2026, 12, 8), limit=1, now=self.now)
+        segunda = self.svc.person_detail("ana@empresa.com.br", date_from=date(2026, 12, 8), limit=1, offset=1, now=self.now)
+        self.assertEqual((len(primeira["calls"]), len(segunda["calls"])), (1, 1))
+        self.assertNotEqual(primeira["calls"][0]["at"], segunda["calls"][0]["at"])
+        self.assertEqual(segunda["calls"][0]["output_tokens"], 1000)  # a segunda mais recente
+        self.assertEqual((segunda["offset"], segunda["calls_total"], segunda["tool_calls_total"], segunda["events_total"]), (1, 2, 3, 1))
+
+    def test_section_consulta_so_uma_aba(self):
+        d = self.svc.person_detail("ana@empresa.com.br", date_from=date(2026, 12, 8), now=self.now, section="events")
+        self.assertEqual(len(d["events"]), 1)
+        self.assertEqual((d["calls"], d["tool_calls"], d["sessions"], d["metrics"], d["tools"]), ([], [], [], [], []))
+        tools = self.svc.person_detail("ana@empresa.com.br", date_from=date(2026, 12, 8), now=self.now, section="tools")
+        self.assertEqual((len(tools["tools"]), len(tools["tool_calls"]), tools["tool_calls_total"], tools["events"]), (2, 3, 3, []))
+        sessions = self.svc.person_detail("ana@empresa.com.br", date_from=date(2026, 12, 8), now=self.now, section="sessions", limit=10)
+        self.assertEqual((len(sessions["sessions"]), sessions["sessions_total"]), (1, 1))
+
     def test_pessoa_sem_dados_volta_vazio(self):
         d = self.svc.person_detail("ninguem@empresa.com.br", date_from=date(2026, 12, 8), now=self.now)
         self.assertEqual((d["calls_total"], d["calls"], d["tools"], d["sessions"], d["metrics"]), (0, [], [], [], []))

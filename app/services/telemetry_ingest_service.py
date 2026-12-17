@@ -1,10 +1,10 @@
 """Recebimento da telemetria do Claude Code (OTLP/HTTP em JSON) e gravação em tabelas ai_usage_*.
 
 Regras:
-- Só números e nomes técnicos são gravados. Texto de pedidos/respostas, parâmetros e conteúdo de ferramentas são descartados
-  aqui, mesmo que a máquina os envie (ver SAFE_EVENT_ATTRS e _file_path_from).
+- TUDO que a máquina envia é gravado (colunas próprias + JSON `extra`/`attrs`), MENOS os campos de texto de conteúdo:
+  pedido, resposta, parâmetros e saída de ferramentas, corpo e texto de erro (ver `_is_content` e `_file_path_from`).
 - Reenvio do mesmo lote não duplica: cada linha tem `dedupe_key` (hash do evento).
-- Campo novo ou evento desconhecido (a telemetria do Claude Code é beta) é ignorado, nunca derruba o recebimento.
+- Campo novo ou evento desconhecido (a telemetria do Claude Code é beta) é guardado em `extra`/`attrs`, nunca derruba o recebimento.
 """
 from __future__ import annotations
 
@@ -26,18 +26,8 @@ logger = logging.getLogger(__name__)
 MAX_RECORDS_PER_REQUEST = 20_000
 _IN_CHUNK = 500  # o SQL Server aceita ~2100 parâmetros por consulta
 
-# Eventos guardados na tabela genérica e os únicos campos que entram em `attrs`.
-SAFE_EVENT_ATTRS: dict[str, tuple[str, ...]] = {
-    "compaction": ("trigger", "success", "duration_ms", "pre_tokens", "post_tokens"),
-    "api_error": ("status_code", "attempt", "duration_ms", "query_source"),
-    "api_retries_exhausted": ("status_code", "total_attempts", "total_retry_duration_ms"),
-    "subagent_completed": ("agent_type", "is_built_in", "is_async", "total_tokens", "total_tool_uses", "duration_ms"),
-    "tool_decision": ("tool_name", "decision", "source", "tool_source"),
-    # Só o tamanho do pedido. O texto (`prompt`) NUNCA entra: não está na lista.
-    "user_prompt": ("prompt_length",),
-}
-
-# Métricas guardadas (tokens e custo já vêm por chamada, nos eventos `api_request`).
+# Métrica conhecida -> campo que vira `kind`. Todas as métricas que chegam são guardadas (custo e tokens também;
+# os totais da tela continuam vindo das chamadas `api_request`, então nada é contado duas vezes).
 STORED_METRICS = {
     "lines_of_code.count": "type",
     "commit.count": None,
@@ -106,6 +96,40 @@ def _cut(value: Any, size: int) -> str | None:
     return text[:size] if text else None
 
 
+# Campos de TEXTO de conteúdo: nunca guardados (pedido, resposta, parâmetros e saída de ferramentas, corpo, texto do erro).
+# `prompt_length`, `response_length`, `prompt.id` etc. (tamanhos e ids) entram normalmente.
+_CONTENT_KEYS = {
+    "prompt", "response", "tool_parameters", "tool_input", "error", "body", "output", "content", "message", "text",
+}
+_CONTENT_SUFFIXES = ("_text", "_body", "_content", "_output")
+_MAX_VALUE_CHARS = 300
+_MAX_EXTRA_CHARS = 4000
+
+
+def _is_content(key: str) -> bool:
+    return key in _CONTENT_KEYS or key.endswith(_CONTENT_SUFFIXES)
+
+
+def _extra_json(attrs: dict[str, Any], resource: dict[str, Any], dedicated: set[str]) -> str | None:
+    """Todos os campos que chegaram e não têm coluna própria, sem texto de conteúdo, como JSON curto."""
+    out: dict[str, Any] = {}
+    for key, value in {**resource, **attrs}.items():
+        if value is None or key in dedicated or _is_content(key):
+            continue
+        if isinstance(value, list):
+            value = [str(item)[:_MAX_VALUE_CHARS] for item in value[:20]]
+        elif isinstance(value, str):
+            value = value[:_MAX_VALUE_CHARS]
+        out[key] = value
+    if not out:
+        return None
+    text = json.dumps(out, ensure_ascii=False, default=str)
+    while len(text) > _MAX_EXTRA_CHARS and out:  # defesa: tira o maior valor até caber
+        out.pop(max(out, key=lambda k: len(json.dumps(out[k], default=str))))
+        text = json.dumps(out, ensure_ascii=False, default=str)
+    return text if out else None
+
+
 def _when(nano: Any, fallback: Any = None) -> datetime:
     for candidate in (nano, fallback):
         try:
@@ -168,6 +192,9 @@ _TOOL_RESULT_USED = {
     "tool_parameters",
 }
 _MAX_CATALOG = 3000
+# Campos que já têm coluna própria (não se repetem no JSON `extra`).
+_COMMON_DEDICATED = _IDENTITY_USED | _LOG_COMMON_USED
+_EVENT_DEDICATED = _IDENTITY_USED | {"event.name", "event.timestamp", "event.sequence", "model"}
 
 
 class _KeyCatalog:
@@ -225,25 +252,8 @@ def _kind(value: Any) -> str:
 
 
 def _is_used(source: str, name: str, key: str) -> bool:
-    """O campo é lido e gravado pelo Regente (inclusive só como parte da identidade ou do cálculo da chave)?"""
-    if key in _IDENTITY_USED:
-        return True
-    if source == "resource":
-        return key == "service.version"
-    if source == "log":
-        if key in _LOG_COMMON_USED:
-            return True
-        if name == "api_request":
-            return key in _API_REQUEST_USED
-        if name == "tool_result":
-            return key in _TOOL_RESULT_USED
-        return key in SAFE_EVENT_ATTRS.get(name, ()) or key == "model" and name in SAFE_EVENT_ATTRS
-    if source == "metric":
-        if name == "session.count":
-            return key == "start_type"
-        if name in STORED_METRICS:
-            return key == "model" or key == STORED_METRICS[name]
-    return False
+    """O Regente guarda o campo? Tudo que chega é guardado, menos os campos de texto de conteúdo."""
+    return not _is_content(key)
 
 
 KEY_CATALOG = _KeyCatalog()
@@ -308,14 +318,15 @@ class TelemetryIngestService:
                     occurred_at = _when(record.get("timeUnixNano") or record.get("observedTimeUnixNano"), attrs.get("event.timestamp"))
                     key = _hash("log", _user_key(resource, attrs), attrs.get("session.id"), attrs.get("event.sequence"), name, int(occurred_at.timestamp() * 1000))
                     base = {**_identity(resource, attrs, occurred_at), "dedupe_key": key}
-                    row = self._log_row(name, attrs, base)
+                    row = self._log_row(name, attrs, base, resource)
                     if row is None:
                         ignored += 1
                     else:
                         rows.append(row)
         return self._save(rows, ignored)
 
-    def _log_row(self, name: str, attrs: dict[str, Any], base: dict[str, Any]):
+    def _log_row(self, name: str, attrs: dict[str, Any], base: dict[str, Any], resource: dict[str, Any] | None = None):
+        resource = resource or {}
         if name == "api_request":
             return AiUsageCall(
                 **base,
@@ -334,6 +345,7 @@ class TelemetryIngestService:
                 cost_usd_micros=_to_int(attrs.get("cost_usd_micros")) or 0,
                 duration_ms=_to_int(attrs.get("duration_ms")),
                 ttft_ms=_to_int(attrs.get("ttft_ms")),
+                extra=_extra_json(attrs, resource, _COMMON_DEDICATED | _API_REQUEST_USED),
             )
         if name == "tool_result":
             tool = _cut(attrs.get("tool_name"), 80)
@@ -348,13 +360,16 @@ class TelemetryIngestService:
                 input_size_bytes=_to_int(attrs.get("tool_input_size_bytes")),
                 result_size_bytes=_to_int(attrs.get("tool_result_size_bytes")),
                 file_path=_file_path_from(attrs),
+                extra=_extra_json(attrs, resource, _COMMON_DEDICATED | _TOOL_RESULT_USED),
             )
-        allowed = SAFE_EVENT_ATTRS.get(name)
-        if allowed is None:
+        if not name:
             KEY_CATALOG.ignored("log", name)
             return None
-        safe = {k: attrs[k] for k in allowed if attrs.get(k) is not None}
-        return AiUsageEvent(**base, event_name=name, model=_cut(attrs.get("model"), 80), attrs=json.dumps(safe, ensure_ascii=False) if safe else None)
+        # Qualquer outro evento (erros, hooks, plugins, conexões MCP, respostas...) entra com todos os campos, sem texto.
+        return AiUsageEvent(
+            **base, event_name=_cut(name, 60), model=_cut(attrs.get("model"), 80),
+            attrs=_extra_json(attrs, resource, _EVENT_DEDICATED),
+        )
 
     # ------------------------------------------------------------------ metrics
     def ingest_metrics(self, payload: dict) -> dict[str, int]:
@@ -368,13 +383,10 @@ class TelemetryIngestService:
                 for metric in scope.get("metrics") or []:
                     name = str(metric.get("name") or "").removeprefix("claude_code.")
                     is_session = name == "session.count"
-                    kind_key = STORED_METRICS.get(name)
-                    if not is_session and name not in STORED_METRICS:
+                    kind_key = STORED_METRICS.get(name, "type")  # métricas novas: "type" quando existir
+                    if not name:
                         ignored += 1
                         KEY_CATALOG.ignored("metric", name)
-                        for series in ("sum", "gauge"):  # os nomes dos campos também, mesmo da métrica ignorada
-                            for point in ((metric.get(series) or {}).get("dataPoints") or [])[:1]:
-                                KEY_CATALOG.observe("metric", name, _attrs(point.get("attributes")))
                         continue
                     for series in ("sum", "gauge"):
                         for point in (metric.get(series) or {}).get("dataPoints") or []:
@@ -394,7 +406,10 @@ class TelemetryIngestService:
                             key = _hash("metric", name, _user_key(resource, attrs), point.get("startTimeUnixNano"), point.get("timeUnixNano"), stable)
                             base = {**_identity(resource, attrs, occurred_at), "dedupe_key": key}
                             if is_session:
-                                rows.append(AiUsageSession(**base, start_type=_cut(attrs.get("start_type"), 24)))
+                                rows.append(AiUsageSession(
+                                    **base, start_type=_cut(attrs.get("start_type"), 24),
+                                    extra=_extra_json(attrs, resource, _COMMON_DEDICATED | {"start_type"}),
+                                ))
                             else:
                                 rows.append(
                                     AiUsageMetric(
@@ -403,6 +418,7 @@ class TelemetryIngestService:
                                         kind=_cut(attrs.get(kind_key), 40) if kind_key else None,
                                         model=_cut(attrs.get("model"), 80),
                                         value=value,
+                                        extra=_extra_json(attrs, resource, _COMMON_DEDICATED | {"model", kind_key or ""}),
                                     )
                                 )
         return self._save(rows, ignored)

@@ -3536,7 +3536,7 @@ GUIDE.update({
     },
     "GET /api/v1/ai-usage/person": {
         "summary": "Detalhe de uma pessoa no consumo do Claude Code",
-        "description": "Tudo que a telemetria guardou de uma pessoa (`email`, ou `(sem e-mail)`) no período: chamadas, ferramentas, sessões, eventos e contadores. O período é `days` (padrão 30) ou `date_from` e `date_to` (dias de Brasília); `limit` limita as linhas de chamadas. Só números e nomes técnicos; nunca o texto dos pedidos ou respostas.\n\nExige `Authorization: Bearer <token>` de um **administrador** (role legada `admin` ou perfil com a permissão `users:admin`); outros usuários recebem 403.",
+        "description": "Tudo que a telemetria guardou de uma pessoa (`email`, ou `(sem e-mail)`) no período: chamadas, ferramentas, sessões, eventos e contadores. O período é `days` (padrão 30) ou `date_from` e `date_to` (dias de Brasília); `limit` e `offset` paginam as listas (mais recentes primeiro) e `section` (`calls`, `tools`, `sessions`, `events` ou `metrics`) consulta só uma aba. Guarda tudo que a máquina envia (campos extras em `extra`/`attrs`), menos o texto dos pedidos e das respostas, que nunca é salvo.\n\nExige `Authorization: Bearer <token>` de um **administrador** (role legada `admin` ou perfil com a permissão `users:admin`); outros usuários recebem 403.",
         "example_response": {"email": "analista@empresa.com.br", "calls": [], "tools": [], "sessions": [], "events": [], "metrics": []},
     },
     "POST /api/v1/worker/parameters/{key}": {

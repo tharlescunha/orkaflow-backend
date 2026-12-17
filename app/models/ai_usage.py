@@ -1,7 +1,7 @@
 """Telemetria do Claude Code (OpenTelemetry) que o time envia ao Regente: consumo de tokens por pessoa, projeto e modelo.
 
-Só números e nomes técnicos: o texto de pedidos e respostas, parâmetros e conteúdo de ferramentas NUNCA é gravado
-(o serviço de recebimento descarta esses campos mesmo que a máquina os envie).
+Guarda tudo que a máquina envia (números, nomes técnicos, plano, sistema, terminal...), MENOS o texto: pedidos, respostas,
+parâmetros e conteúdo de ferramentas NUNCA são gravados (o serviço de recebimento descarta esses campos).
 
 Cada linha tem `dedupe_key`: hash do evento. Reenvio do mesmo lote (nova tentativa do cliente) não duplica nada.
 """
@@ -27,7 +27,13 @@ class _Identity:
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
 
 
-class AiUsageCall(Base, BaseModelMixin, _Identity):
+class _Extra:
+    """Todos os demais campos que chegaram (JSON), sem texto de conteúdo. Eventos guardam isso em `attrs`."""
+
+    extra: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class AiUsageCall(Base, BaseModelMixin, _Identity, _Extra):
     """Uma chamada ao modelo (evento `api_request`)."""
 
     __tablename__ = "ai_usage_calls"
@@ -49,7 +55,7 @@ class AiUsageCall(Base, BaseModelMixin, _Identity):
     ttft_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
-class AiUsageToolCall(Base, BaseModelMixin, _Identity):
+class AiUsageToolCall(Base, BaseModelMixin, _Identity, _Extra):
     """Uma ferramenta usada (evento `tool_result`): qual foi, quanto demorou e o tamanho do que devolveu."""
 
     __tablename__ = "ai_usage_tool_calls"
@@ -64,7 +70,7 @@ class AiUsageToolCall(Base, BaseModelMixin, _Identity):
     file_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
 
-class AiUsageSession(Base, BaseModelMixin, _Identity):
+class AiUsageSession(Base, BaseModelMixin, _Identity, _Extra):
     """Início de sessão (métrica `session.count`): nova, retomada ou continuada."""
 
     __tablename__ = "ai_usage_sessions"
@@ -82,7 +88,7 @@ class AiUsageEvent(Base, BaseModelMixin, _Identity):
     attrs: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON curto
 
 
-class AiUsageMetric(Base, BaseModelMixin, _Identity):
+class AiUsageMetric(Base, BaseModelMixin, _Identity, _Extra):
     """Contadores que não vêm por chamada: linhas de código, commits, pull requests e tempo ativo."""
 
     __tablename__ = "ai_usage_metrics"

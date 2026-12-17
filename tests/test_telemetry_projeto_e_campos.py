@@ -106,7 +106,7 @@ class CatalogoDeCamposTests(unittest.TestCase):
         self.assertTrue(chaves[("log", "api_request", "model")]["used"])
         self.assertTrue(chaves[("log", "api_request", "input_tokens")]["used"])
         novo = chaves[("log", "api_request", "campo_novo_do_futuro")]
-        self.assertFalse(novo["used"])
+        self.assertTrue(novo["used"])  # tudo que chega é guardado, menos texto de conteúdo
         self.assertEqual((novo["kind"], novo["count"]), ("int", 1))
 
     def test_pasta_de_trabalho_conta_como_usada_e_tem_tipo_lista(self):
@@ -116,15 +116,15 @@ class CatalogoDeCamposTests(unittest.TestCase):
         self.assertTrue(campo["used"])
         self.assertEqual(campo["kind"], "lista")
 
-    def test_eventos_ignorados_sao_listados_com_contagem(self):
-        self.svc.ingest_logs(logs_payload(log("evento_novo_do_futuro", T0, 1), log("evento_novo_do_futuro", T0, 2)))
+    def test_so_registro_sem_nome_e_ignorado(self):
+        self.svc.ingest_logs(logs_payload(log("evento_novo_do_futuro", T0, 1), {"attributes": []}))
         ignorados = {(i["source"], i["name"]): i["count"] for i in KEY_CATALOG.snapshot()["ignored_events"]}
-        self.assertEqual(ignorados[("log", "evento_novo_do_futuro")], 2)
+        self.assertEqual(ignorados, {("log", "(sem nome)"): 1})
 
     def test_prompt_e_guardado_so_pelo_tamanho(self):
         self.svc.ingest_logs(logs_payload(log("user_prompt", T0, 1, prompt="SEGREDO-PROMPT", prompt_length=14)))
         chaves = self._chaves()
-        self.assertTrue(chaves[("log", "user_prompt", "prompt_length")]["used"])
+        self.assertTrue(chaves[("log", "user_prompt", "prompt_length")]["used"])  # tamanho entra
         self.assertFalse(chaves[("log", "user_prompt", "prompt")]["used"])
 
     def test_catalogo_nunca_guarda_valores(self):
