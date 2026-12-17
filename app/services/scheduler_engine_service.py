@@ -20,7 +20,7 @@ from app.domain.enums import (
 )
 from app.models.schedule import Schedule
 from app.models.task import Task
-from app.repositories.task_repository import TaskRepository
+from app.repositories.task_repository import OpenTaskAlreadyExists, TaskRepository
 from app.services import calendar_service
 from app.services.credential_health_service import CredentialHealthService
 from app.services.task_events import add_task_log
@@ -410,6 +410,15 @@ class SchedulerEngineService:
 
         return payload
 
+    @staticmethod
+    def _open_task_outcome(existing_open) -> tuple[str, str | None]:
+        # Transitório: a ocorrência NÃO é consumida (o schedule tenta de novo no próximo ciclo).
+        return (
+            OUTCOME_RETRY,
+            f"Já existe task {existing_open.id} aberta (status={existing_open.status.value}) "
+            "para a automação; nova execução aguardando.",
+        )
+
     def _create_task(
         self,
         schedule: Schedule,
@@ -424,14 +433,9 @@ class SchedulerEngineService:
                 f"Duplicidade evitada: task {existing.id} já existe para {execution_time_utc.isoformat()}.",
             )
 
-        existing_open = self.task_repo.get_open_task_for_automation(schedule.automation_id)
+        existing_open = self.task_repo.get_open_task_for_automation(schedule.automation_id, lock=False)
         if existing_open:
-            # Transitório: a ocorrência NÃO é consumida (o schedule tenta de novo no próximo ciclo).
-            return (
-                OUTCOME_RETRY,
-                f"Já existe task {existing_open.id} aberta (status={existing_open.status.value}) "
-                "para a automação; nova execução aguardando.",
-            )
+            return self._open_task_outcome(existing_open)
 
         automation = self.task_repo.get_automation_by_id(schedule.automation_id)
         if not automation or not automation.active:
@@ -461,20 +465,27 @@ class SchedulerEngineService:
                 "Parâmetros obrigatórios ausentes; execução pulada: " + ", ".join(missing_required),
             )
 
-        task = self.task_repo.create(
-            {
-                "automation_id": schedule.automation_id,
-                "bot_version_id": bot_version.id,
-                "schedule_id": schedule.id,
-                "status": TaskStatus.WAITING,
-                "execution_mode": ExecutionMode.SCHEDULED,
-                "requested_start_at": execution_time_utc,
-                "priority": automation.default_priority,
-                "timeout_seconds": timeout_seconds,
-                "created_at": now_utc,
-                "last_update_at": now_utc,
-            }
-        )
+        try:
+            task = self.task_repo.create_guarded(
+                {
+                    "automation_id": schedule.automation_id,
+                    "bot_version_id": bot_version.id,
+                    "schedule_id": schedule.id,
+                    "status": TaskStatus.WAITING,
+                    "execution_mode": ExecutionMode.SCHEDULED,
+                    "requested_start_at": execution_time_utc,
+                    "priority": automation.default_priority,
+                    "timeout_seconds": timeout_seconds,
+                    "created_at": now_utc,
+                    "last_update_at": now_utc,
+                }
+            )
+        except OpenTaskAlreadyExists:
+            # Corrida: outra criação ganhou entre a conferência e o INSERT (quem decide é o índice único).
+            existing_open = self.task_repo.get_open_task_for_automation(schedule.automation_id, lock=False)
+            if existing_open is None:
+                raise
+            return self._open_task_outcome(existing_open)
 
         if payload:
             self.task_repo.create_parameters_bulk(task.id, payload)

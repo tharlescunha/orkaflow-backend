@@ -2,6 +2,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 
 from sqlalchemy import Select, and_, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.domain.enums import TaskStatus
@@ -17,6 +18,19 @@ from app.models.lock import Lock
 from app.models.runner import Runner
 from app.models.task import Task
 from app.models.task_parameter import TaskParameter
+
+
+OPEN_TASK_INDEX = "uq_tasks_one_open_per_automation"
+
+
+class OpenTaskAlreadyExists(Exception):
+    """O banco recusou criar a task porque a automação já tem uma task aberta (índice único)."""
+
+
+def _is_open_task_violation(exc: IntegrityError) -> bool:
+    """Só o índice de "uma task aberta por automação". SQL Server cita o nome do índice; o SQLite dos testes, a coluna."""
+    text = str(getattr(exc, "orig", exc))
+    return OPEN_TASK_INDEX in text or "tasks.automation_id" in text
 
 
 class TaskRepository:
@@ -133,6 +147,18 @@ class TaskRepository:
         self.db.flush()
         self.db.refresh(task)
         return task
+
+    def create_guarded(self, data: dict) -> Task:
+        """Cria a task dentro de um savepoint. Sem a trava na conferência, quem decide a corrida é o índice único
+        `uq_tasks_one_open_per_automation`: se ele recusar, levanta OpenTaskAlreadyExists (o chamador responde como
+        sempre respondeu a "já existe task aberta"). Qualquer outro erro de integridade é relançado."""
+        try:
+            with self.db.begin_nested():
+                return self.create(data)
+        except IntegrityError as exc:
+            if _is_open_task_violation(exc):
+                raise OpenTaskAlreadyExists() from exc
+            raise
 
     def update(self, task: Task, data: dict) -> Task:
         for field, value in data.items():

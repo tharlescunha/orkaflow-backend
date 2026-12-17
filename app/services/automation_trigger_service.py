@@ -15,7 +15,7 @@ from app.repositories.automation_success_trigger_repository import (
     AutomationSuccessTriggerRepository,
 )
 from app.repositories.task_log_repository import TaskLogRepository
-from app.repositories.task_repository import TaskRepository
+from app.repositories.task_repository import OpenTaskAlreadyExists, TaskRepository
 
 logger = logging.getLogger(__name__)
 
@@ -174,7 +174,8 @@ class AutomationTriggerService:
             return None
 
         existing_open_target = self.task_repository.get_open_task_for_automation(
-            target_automation.id
+            target_automation.id,
+            lock=False,
         )
         if existing_open_target:
             self._log_parent_warning(
@@ -204,26 +205,40 @@ class AutomationTriggerService:
             return None
 
         now = datetime.now(UTC)
-        child_task = self.task_repository.create(
-            {
-                "automation_id": target_automation.id,
-                "bot_version_id": latest_bot_version.id,
-                "runner_id": None,
-                "created_by": None,
-                "schedule_id": None,
-                "parent_task_id": parent_task.id,
-                "priority": trigger.priority_override or target_automation.default_priority,
-                "status": TaskStatus.WAITING,
-                "requested_start_at": None,
-                "timeout_seconds": bot.timeout_default or 3600,
-                "execution_mode": ExecutionMode.TRIGGER,
-                "correlation_id": parent_task.correlation_id,
-                "queue_name": parent_task.queue_name,
-                "inactivity_timeout_seconds": parent_task.inactivity_timeout_seconds,
-                "last_update_at": now,
-                "created_at": now,
-            }
-        )
+        try:
+            child_task = self.task_repository.create_guarded(
+                {
+                    "automation_id": target_automation.id,
+                    "bot_version_id": latest_bot_version.id,
+                    "runner_id": None,
+                    "created_by": None,
+                    "schedule_id": None,
+                    "parent_task_id": parent_task.id,
+                    "priority": trigger.priority_override or target_automation.default_priority,
+                    "status": TaskStatus.WAITING,
+                    "requested_start_at": None,
+                    "timeout_seconds": bot.timeout_default or 3600,
+                    "execution_mode": ExecutionMode.TRIGGER,
+                    "correlation_id": parent_task.correlation_id,
+                    "queue_name": parent_task.queue_name,
+                    "inactivity_timeout_seconds": parent_task.inactivity_timeout_seconds,
+                    "last_update_at": now,
+                    "created_at": now,
+                }
+            )
+        except OpenTaskAlreadyExists:
+            # Corrida: outra criação ganhou entre a conferência e o INSERT (quem decide é o índice único).
+            existing_open_target = self.task_repository.get_open_task_for_automation(
+                target_automation.id,
+                lock=False,
+            )
+            detail = f" #{existing_open_target.id}" if existing_open_target is not None else ""
+            self._log_parent_warning(
+                parent_task,
+                "Gatilho de sucesso aguardando: automacao destino "
+                f"#{target_automation.id} ja possui task aberta{detail}.",
+            )
+            return None
 
         if parameters:
             self.task_repository.create_parameters_bulk(child_task.id, parameters)

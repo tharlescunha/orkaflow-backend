@@ -108,3 +108,20 @@ da transação (nível SERIALIZABLE). Duas requisições na mesma região se seg
   deadlocks do claim, da criação de task e dos locks (passos 2 a 4). Ressalva: uma só amostra de cada lado e
   horários diferentes; o contador acumulado não tem data de início, então serve só como delta.
   Script: `ia\medir_deadlocks.py` na pasta temporária (só SELECT, login do `az`, sem senha).
+- **17/12/2026 — Passo 2 (código, PUBLICADO na main: `049cb05..1029f54`, deploy ok às 08:49 Brasília).**
+  `worker_service.py` (`claim_task`): a conferência "outra task aberta da automação" passa `lock=False`; a de grupo
+  exclusivo segue com trava. Índice `uq_tasks_one_open_per_automation` conferido no REGENTE (único, filtrado pelos
+  5 status abertos, ativo; 0 automações com 2 tasks abertas). Testes novos: `tests/test_claim_sem_trava.py`
+  (2). Suíte: 874 OK.
+  **Ponto de partida da medição:** contador acumulado **5.314** em 17/12 11:51 UTC (08:51 Brasília), logo depois
+  do deploy. Medir de novo em horário comercial (1 h ou mais) e comparar: taxa por hora = (contador novo − 5.314)
+  ÷ horas. Referência anterior: 17 por hora (16/12, 17h) e ~9 por hora de média em 32 h.
+  **Como desfazer:** voltar o commit `1029f54` (só código).
+  Leituras parciais do contador no mesmo dia (UTC): 11:51 = 5.314; 12:18 = 5.324; 12:29 = 5.324 (+10 em 38 min,
+  janela curta demais para concluir; o pico comercial ainda não tinha chegado).
+- **17/12/2026 — Passo 3 (código IMPLEMENTADO E TESTADO, NÃO publicado).** Desenho aprovado em
+  `docs/DESENHO_PASSO3_CRIACAO_DE_TASK_2026-12-17.md`. `TaskRepository.create_guarded` (savepoint) +
+  `OpenTaskAlreadyExists`; as cinco criações (agendador, manual/API, retentativa, gatilho de sucesso, gatilho de
+  entrada) conferem com `lock=False` e respondem como sempre à corrida (mesma mensagem). Testes novos em
+  `tests/test_criacao_task_sem_trava.py` (15). Suíte: 889 OK. **Só publicar depois de medir o passo 2 em horário
+  comercial e do "pode" do Tharles.**

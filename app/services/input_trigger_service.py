@@ -243,7 +243,7 @@ class InputTriggerService:
             return
         from app.repositories.task_repository import TaskRepository
 
-        if TaskRepository(self.db).get_open_task_for_automation(trigger.automation_id) is not None:
+        if TaskRepository(self.db).get_open_task_for_automation(trigger.automation_id, lock=False) is not None:
             # Há uma task em execução: ela já reservou a fila ao iniciar. Cria a próxima assim que terminar.
             trigger.needs_task = True
             return

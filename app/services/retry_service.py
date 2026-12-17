@@ -30,7 +30,7 @@ from app.services.task_rules import runner_in_maintenance
 from app.models.automation import Automation
 from app.models.schedule import Schedule
 from app.models.task import Task
-from app.repositories.task_repository import TaskRepository
+from app.repositories.task_repository import OpenTaskAlreadyExists, TaskRepository
 from app.services.credential_health_service import CredentialHealthService
 from app.services.task_events import add_task_log
 
@@ -118,7 +118,7 @@ def _schedule(db: Session, task: Task) -> Task | None:
         return _skip(db, task, blocked)
 
     repo = TaskRepository(db)
-    open_task = repo.get_open_task_for_automation(automation.id, exclude_task_id=task.id)
+    open_task = repo.get_open_task_for_automation(automation.id, exclude_task_id=task.id, lock=False)
     if open_task:
         return _skip(db, task, f"já existe a task #{open_task.id} aberta para a automação")
 
@@ -134,27 +134,34 @@ def _schedule(db: Session, task: Task) -> Task | None:
     now = datetime.now(UTC)
     start_at = now + timedelta(seconds=delay)
 
-    new_task = repo.create(
-        {
-            "automation_id": task.automation_id,
-            "bot_version_id": task.bot_version_id,
-            "runner_id": next_runner_id,  # None: o despacho normal escolhe a máquina (grupo exclusivo respeitado)
-            "created_by": task.created_by,
-            "schedule_id": task.schedule_id,
-            "parent_task_id": task.id,
-            "priority": task.priority,
-            "status": TaskStatus.SCHEDULED if delay > 0 else TaskStatus.WAITING,
-            "requested_start_at": start_at if delay > 0 else None,
-            "timeout_seconds": task.timeout_seconds,
-            "inactivity_timeout_seconds": task.inactivity_timeout_seconds,
-            "execution_mode": ExecutionMode.RETRY,
-            "correlation_id": task.correlation_id,
-            "queue_name": task.queue_name,
-            "retry_count": attempt + 1,
-            "last_update_at": now,
-            "created_at": now,
-        }
-    )
+    try:
+        new_task = repo.create_guarded(
+            {
+                "automation_id": task.automation_id,
+                "bot_version_id": task.bot_version_id,
+                "runner_id": next_runner_id,  # None: o despacho normal escolhe a máquina (grupo exclusivo respeitado)
+                "created_by": task.created_by,
+                "schedule_id": task.schedule_id,
+                "parent_task_id": task.id,
+                "priority": task.priority,
+                "status": TaskStatus.SCHEDULED if delay > 0 else TaskStatus.WAITING,
+                "requested_start_at": start_at if delay > 0 else None,
+                "timeout_seconds": task.timeout_seconds,
+                "inactivity_timeout_seconds": task.inactivity_timeout_seconds,
+                "execution_mode": ExecutionMode.RETRY,
+                "correlation_id": task.correlation_id,
+                "queue_name": task.queue_name,
+                "retry_count": attempt + 1,
+                "last_update_at": now,
+                "created_at": now,
+            }
+        )
+    except OpenTaskAlreadyExists:
+        # Corrida: outra criação ganhou entre a conferência e o INSERT (quem decide é o índice único).
+        open_task = repo.get_open_task_for_automation(automation.id, exclude_task_id=task.id, lock=False)
+        if open_task is None:
+            return _skip(db, task, "já existe outra task aberta para a automação")
+        return _skip(db, task, f"já existe a task #{open_task.id} aberta para a automação")
 
     parameters = [
         {

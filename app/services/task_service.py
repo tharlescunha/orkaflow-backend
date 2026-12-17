@@ -13,7 +13,7 @@ from app.services.credential_health_service import CredentialHealthService
 from app.services.task_rules import runner_in_maintenance
 from app.domain.enums import ExecutionMode, RunnerStatus, TaskLogLevel, TaskLogSource, TaskStatus
 from app.repositories.runner_repository import RunnerRepository
-from app.repositories.task_repository import TaskRepository
+from app.repositories.task_repository import OpenTaskAlreadyExists, TaskRepository
 from app.schemas.task import TaskParameterCreate, TaskCreate, TaskStatusUpdate, TaskUpdate
 from app.services.automation_trigger_service import AutomationTriggerService
 from app.services.capacity_service import CapacityService
@@ -461,6 +461,15 @@ class TaskService:
             raise NotFoundException("Task não encontrada.")
         return self.repository.get_parameters(task_id)
 
+    @staticmethod
+    def _open_task_message(open_task) -> str:
+        if open_task is None:  # a task aberta fechou entre a recusa do banco e a releitura
+            return "Ja existe task aberta para esta automacao."
+        return (
+            "Ja existe task aberta para esta automacao "
+            f"(task_id={open_task.id}, status={open_task.status.value})."
+        )
+
     def create_manual_task(self, payload: TaskCreate, created_by: int | None = None):
         automation = self.repository.get_automation_by_id(payload.automation_id)
         if not automation:
@@ -535,12 +544,9 @@ class TaskService:
             raise ValidationException("requested_start_at deve possuir timezone.")
 
         if payload.parent_task_id is None:
-            open_task = self.repository.get_open_task_for_automation(payload.automation_id)
+            open_task = self.repository.get_open_task_for_automation(payload.automation_id, lock=False)
             if open_task:
-                raise ValidationException(
-                    "Ja existe task aberta para esta automacao "
-                    f"(task_id={open_task.id}, status={open_task.status.value})."
-                )
+                raise ValidationException(self._open_task_message(open_task))
 
         timeout_seconds = payload.timeout_seconds or bot.timeout_default or 3600
         now = datetime.now(UTC)
@@ -567,7 +573,12 @@ class TaskService:
             "created_at": now,
         }
 
-        task = self.repository.create(task_data)
+        try:
+            task = self.repository.create_guarded(task_data)
+        except OpenTaskAlreadyExists:
+            # Corrida: outra criação ganhou entre a conferência e o INSERT (quem decide é o índice único).
+            open_task = self.repository.get_open_task_for_automation(payload.automation_id, lock=False)
+            raise ValidationException(self._open_task_message(open_task))
 
         final_parameters: list[dict] = []
         automation_param_names = {ap.name for ap in automation_parameters}
