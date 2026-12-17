@@ -25,6 +25,14 @@ def ai_usage_summary(
     return AiUsageService(db).summary(days, date_from=date_from, date_to=date_to, email=email)
 
 
+@router.get("/seen-keys")
+def ai_usage_seen_keys(_admin: User = Depends(require_admin)):
+    """Quais campos a telemetria do Claude Code envia e se o Regente usa cada um (só os nomes, nunca os valores)."""
+    from app.services.telemetry_ingest_service import KEY_CATALOG
+
+    return KEY_CATALOG.snapshot()
+
+
 @router.get("/person")
 def ai_usage_person(
     email: str = Query(..., max_length=200),

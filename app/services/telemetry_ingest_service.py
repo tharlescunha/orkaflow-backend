@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import threading
 from datetime import UTC, datetime
 from typing import Any, Iterable
 
@@ -32,6 +33,8 @@ SAFE_EVENT_ATTRS: dict[str, tuple[str, ...]] = {
     "api_retries_exhausted": ("status_code", "total_attempts", "total_retry_duration_ms"),
     "subagent_completed": ("agent_type", "is_built_in", "is_async", "total_tokens", "total_tool_uses", "duration_ms"),
     "tool_decision": ("tool_name", "decision", "source", "tool_source"),
+    # Só o tamanho do pedido. O texto (`prompt`) NUNCA entra: não está na lista.
+    "user_prompt": ("prompt_length",),
 }
 
 # Métricas guardadas (tokens e custo já vêm por chamada, nos eventos `api_request`).
@@ -66,6 +69,9 @@ def _value(raw: dict | None) -> Any:
             return None
     if "boolValue" in raw:
         return bool(raw["boolValue"])
+    if "arrayValue" in raw:  # ex.: workspace.host_paths vem como lista
+        values = (raw["arrayValue"] or {}).get("values") or []
+        return [_value(v) for v in values if isinstance(v, dict)]
     return None
 
 
@@ -117,6 +123,132 @@ def _hash(*parts: Any) -> str:
     return hashlib.sha256("|".join("" if p is None else str(p) for p in parts).encode("utf-8")).hexdigest()
 
 
+def _workspace_folder(value: Any) -> str | None:
+    """Nome da pasta de trabalho da sessão (`workspace.host_paths`), só o último trecho; nunca o caminho inteiro.
+
+    Serve de projeto quando a pasta não é um repositório git (ex.: uma pasta-pai com vários repositórios).
+    Aceita lista, texto JSON de lista ou texto simples (vários caminhos separados por `;` ou quebra de linha).
+    """
+    paths: list[str] = []
+    if isinstance(value, list):
+        paths = [str(p) for p in value if p]
+    elif isinstance(value, str) and value.strip():
+        text = value.strip()
+        if text.startswith("["):
+            try:
+                data = json.loads(text)
+                if isinstance(data, list):
+                    paths = [str(p) for p in data if p]
+            except ValueError:
+                pass
+        if not paths:
+            paths = [part.strip() for part in text.replace("\n", ";").split(";") if part.strip()]
+    for path in paths:
+        name = path.replace("\\", "/").rstrip("/").split("/")[-1].strip()
+        if name and not name.endswith(":"):  # "C:" (raiz do disco) não é nome de projeto
+            return name[:200]
+    return None
+
+
+# --------------------------------------------------------------------------- o que a máquina envia (só os nomes)
+# Guarda, em memória, QUAIS campos chegam e se o Regente os usa. Nunca o valor: só o nome do campo e o tipo.
+# Zera quando o servidor reinicia e se enche de novo em minutos (a telemetria chega o tempo todo).
+_IDENTITY_USED = {
+    "user.email", "user.id", "session.id", "vcs.repository.name", "vcs.repository.url.full", "app.version",
+    "service.version", "app.entrypoint", "workspace.host_paths",
+}
+_LOG_COMMON_USED = {"event.name", "event.timestamp", "event.sequence", "prompt.id"}
+_API_REQUEST_USED = {
+    "request_id", "model", "query_source", "effort", "speed", "input_tokens", "output_tokens", "cache_read_tokens",
+    "cache_creation_tokens", "cache_creation_5m_tokens", "cache_creation_1h_tokens", "cost_usd_micros",
+    "duration_ms", "ttft_ms",
+}
+_TOOL_RESULT_USED = {
+    "tool_name", "success", "duration_ms", "tool_input_size_bytes", "tool_result_size_bytes", "tool_input",
+    "tool_parameters",
+}
+_MAX_CATALOG = 3000
+
+
+class _KeyCatalog:
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._since = datetime.now(UTC)
+        self._keys: dict[tuple[str, str, str], dict[str, Any]] = {}
+        self._ignored: dict[tuple[str, str], int] = {}
+
+    def observe(self, source: str, name: str, attrs: dict[str, Any]) -> None:
+        with self._lock:
+            for key, value in attrs.items():
+                slot = (source, name, str(key))
+                entry = self._keys.get(slot)
+                if entry is None:
+                    if len(self._keys) >= _MAX_CATALOG:
+                        continue
+                    entry = self._keys[slot] = {"kind": _kind(value), "count": 0}
+                entry["count"] += 1
+
+    def ignored(self, source: str, name: str) -> None:
+        with self._lock:
+            slot = (source, name or "(sem nome)")
+            if slot in self._ignored or len(self._ignored) < _MAX_CATALOG:
+                self._ignored[slot] = self._ignored.get(slot, 0) + 1
+
+    def snapshot(self) -> dict[str, Any]:
+        with self._lock:
+            keys = [
+                {"source": s, "name": n, "key": k, "kind": e["kind"], "count": e["count"], "used": _is_used(s, n, k)}
+                for (s, n, k), e in sorted(self._keys.items())
+            ]
+            ignored = [{"source": s, "name": n, "count": c} for (s, n), c in sorted(self._ignored.items(), key=lambda i: -i[1])]
+            return {"since": self._since.isoformat(), "keys": keys, "ignored_events": ignored}
+
+    def reset(self) -> None:
+        with self._lock:
+            self._since = datetime.now(UTC)
+            self._keys.clear()
+            self._ignored.clear()
+
+
+def _kind(value: Any) -> str:
+    if isinstance(value, bool):
+        return "bool"
+    if isinstance(value, int):
+        return "int"
+    if isinstance(value, float):
+        return "float"
+    if isinstance(value, list):
+        return "lista"
+    if isinstance(value, str):
+        return "texto"
+    return "vazio"
+
+
+def _is_used(source: str, name: str, key: str) -> bool:
+    """O campo é lido e gravado pelo Regente (inclusive só como parte da identidade ou do cálculo da chave)?"""
+    if key in _IDENTITY_USED:
+        return True
+    if source == "resource":
+        return key == "service.version"
+    if source == "log":
+        if key in _LOG_COMMON_USED:
+            return True
+        if name == "api_request":
+            return key in _API_REQUEST_USED
+        if name == "tool_result":
+            return key in _TOOL_RESULT_USED
+        return key in SAFE_EVENT_ATTRS.get(name, ()) or key == "model" and name in SAFE_EVENT_ATTRS
+    if source == "metric":
+        if name == "session.count":
+            return key == "start_type"
+        if name in STORED_METRICS:
+            return key == "model" or key == STORED_METRICS[name]
+    return False
+
+
+KEY_CATALOG = _KeyCatalog()
+
+
 def _file_path_from(attrs: dict[str, Any]) -> str | None:
     """Caminho do arquivo, só se a máquina enviou os detalhes da ferramenta. O resto do conteúdo é descartado."""
     for key in ("tool_input", "tool_parameters"):
@@ -140,7 +272,8 @@ def _identity(resource: dict[str, Any], attrs: dict[str, Any], occurred_at: date
         "occurred_at": occurred_at,
         "user_email": _cut((merged.get("user.email") or "").lower() or None, 200),
         "session_id": _cut(merged.get("session.id"), 64),
-        "repo_name": _cut(merged.get("vcs.repository.name"), 200),
+        # Projeto: o repositório git quando vem; senão o nome da pasta de trabalho (pasta-pai de vários repositórios).
+        "repo_name": _cut(merged.get("vcs.repository.name"), 200) or _workspace_folder(merged.get("workspace.host_paths")),
         "repo_url": _cut(merged.get("vcs.repository.url.full"), 400),
         "app_version": _cut(merged.get("app.version") or resource.get("service.version"), 32),
         "entrypoint": _cut(merged.get("app.entrypoint"), 40),
@@ -163,6 +296,7 @@ class TelemetryIngestService:
         seen = 0
         for resource_logs in payload.get("resourceLogs") or []:
             resource = _attrs((resource_logs.get("resource") or {}).get("attributes"))
+            KEY_CATALOG.observe("resource", "", resource)
             for scope in resource_logs.get("scopeLogs") or []:
                 for record in scope.get("logRecords") or []:
                     seen += 1
@@ -170,6 +304,7 @@ class TelemetryIngestService:
                         raise TelemetryPayloadError("Lote grande demais.")
                     attrs = _attrs(record.get("attributes"))
                     name = str(attrs.get("event.name") or "").removeprefix("claude_code.")
+                    KEY_CATALOG.observe("log", name, attrs)
                     occurred_at = _when(record.get("timeUnixNano") or record.get("observedTimeUnixNano"), attrs.get("event.timestamp"))
                     key = _hash("log", _user_key(resource, attrs), attrs.get("session.id"), attrs.get("event.sequence"), name, int(occurred_at.timestamp() * 1000))
                     base = {**_identity(resource, attrs, occurred_at), "dedupe_key": key}
@@ -216,6 +351,7 @@ class TelemetryIngestService:
             )
         allowed = SAFE_EVENT_ATTRS.get(name)
         if allowed is None:
+            KEY_CATALOG.ignored("log", name)
             return None
         safe = {k: attrs[k] for k in allowed if attrs.get(k) is not None}
         return AiUsageEvent(**base, event_name=name, model=_cut(attrs.get("model"), 80), attrs=json.dumps(safe, ensure_ascii=False) if safe else None)
@@ -227,6 +363,7 @@ class TelemetryIngestService:
         seen = 0
         for resource_metrics in payload.get("resourceMetrics") or []:
             resource = _attrs((resource_metrics.get("resource") or {}).get("attributes"))
+            KEY_CATALOG.observe("resource", "", resource)
             for scope in resource_metrics.get("scopeMetrics") or []:
                 for metric in scope.get("metrics") or []:
                     name = str(metric.get("name") or "").removeprefix("claude_code.")
@@ -234,6 +371,10 @@ class TelemetryIngestService:
                     kind_key = STORED_METRICS.get(name)
                     if not is_session and name not in STORED_METRICS:
                         ignored += 1
+                        KEY_CATALOG.ignored("metric", name)
+                        for series in ("sum", "gauge"):  # os nomes dos campos também, mesmo da métrica ignorada
+                            for point in ((metric.get(series) or {}).get("dataPoints") or [])[:1]:
+                                KEY_CATALOG.observe("metric", name, _attrs(point.get("attributes")))
                         continue
                     for series in ("sum", "gauge"):
                         for point in (metric.get(series) or {}).get("dataPoints") or []:
@@ -241,6 +382,7 @@ class TelemetryIngestService:
                             if seen > MAX_RECORDS_PER_REQUEST:
                                 raise TelemetryPayloadError("Lote grande demais.")
                             attrs = _attrs(point.get("attributes"))
+                            KEY_CATALOG.observe("metric", name, attrs)
                             occurred_at = _when(point.get("timeUnixNano"))
                             raw_value = point.get("asDouble", point.get("asInt"))
                             try:

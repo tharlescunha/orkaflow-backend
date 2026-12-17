@@ -3525,6 +3525,15 @@ GUIDE.update({
         "example_request": {"enabled": True},
         "example_response": {"enabled": True},
     },
+    "GET /api/v1/ai-usage/seen-keys": {
+        "summary": "Campos que a telemetria do Claude Code envia e se o Regente os usa",
+        "description": "Catálogo, em memória, dos campos (só os nomes e o tipo, nunca os valores) que chegam pela telemetria, por origem (`resource`, `log` ou `metric`) e por evento ou métrica, com a contagem e `used` (se o Regente lê e grava o campo). `ignored_events` lista os eventos e métricas que chegam e não são gravados. Zera quando o servidor reinicia e se enche de novo em minutos; `since` diz desde quando.\n\nExige `Authorization: Bearer <token>` de um **administrador** (role legada `admin` ou perfil com a permissão `users:admin`); outros usuários recebem 403.",
+        "example_response": {
+            "since": _TS,
+            "keys": [{"source": "log", "name": "api_request", "key": "model", "kind": "texto", "count": 120, "used": True}],
+            "ignored_events": [{"source": "log", "name": "mcp_server_connection", "count": 3}],
+        },
+    },
     "GET /api/v1/ai-usage/person": {
         "summary": "Detalhe de uma pessoa no consumo do Claude Code",
         "description": "Tudo que a telemetria guardou de uma pessoa (`email`, ou `(sem e-mail)`) no período: chamadas, ferramentas, sessões, eventos e contadores. O período é `days` (padrão 30) ou `date_from` e `date_to` (dias de Brasília); `limit` limita as linhas de chamadas. Só números e nomes técnicos; nunca o texto dos pedidos ou respostas.\n\nExige `Authorization: Bearer <token>` de um **administrador** (role legada `admin` ou perfil com a permissão `users:admin`); outros usuários recebem 403.",

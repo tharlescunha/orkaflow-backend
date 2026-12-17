@@ -115,9 +115,11 @@ class IngestTests(unittest.TestCase):
             log("api_error", T0, 3, status_code=429, attempt=2, error="SEGREDO-ERRO-COM-TRECHO", model="claude-opus-5-5"),
             log("api_request_body", T0, 4, body="SEGREDO-CORPO"),
         ))
-        events = self.db.query(AiUsageEvent).all()
-        self.assertEqual([e.event_name for e in events], ["api_error"])
-        self.assertEqual(json.loads(events[0].attrs), {"status_code": 429, "attempt": 2})
+        events = {e.event_name: e for e in self.db.query(AiUsageEvent).all()}
+        # user_prompt entra só com o TAMANHO do pedido (prompt_length); o texto nunca.
+        self.assertEqual(sorted(events), ["api_error", "user_prompt"])
+        self.assertEqual(json.loads(events["api_error"].attrs), {"status_code": 429, "attempt": 2})
+        self.assertEqual(json.loads(events["user_prompt"].attrs), {"prompt_length": 14})
         for model in (AiUsageCall, AiUsageToolCall, AiUsageEvent, AiUsageMetric, AiUsageSession):
             for row in self.db.query(model).all():
                 self.assertNotIn("SEGREDO", " ".join(str(v) for v in row.__dict__.values()))
