@@ -2,7 +2,7 @@
 
 A regra "uma task aberta por automação" é garantida pelo índice único uq_tasks_one_open_per_automation.
 O claim continua conferindo (mesma mensagem), mas sem WITH (UPDLOCK, ROWLOCK, HOLDLOCK). A conferência de grupo
-exclusivo do claim NÃO mudou: segue com trava (é o passo 4 do plano).
+exclusivo do claim passou a ser sem trava no passo 4 (17/12/2026); ver test_locks_sem_trava.py.
 """
 import unittest
 from unittest import mock
@@ -29,7 +29,7 @@ class ClaimSemTravaTests(unittest.TestCase):
     def _claim(self):
         return self.svc.claim_task(self.task.id, self.f.payload(self.runner))
 
-    def test_claim_le_task_aberta_sem_trava_e_grupo_exclusivo_com_trava(self):
+    def test_claim_le_task_aberta_e_grupo_exclusivo_sem_trava(self):
         repo = self.svc.task_repository
         with mock.patch.object(
             repo, "get_open_task_for_automation", wraps=repo.get_open_task_for_automation
@@ -43,8 +43,7 @@ class ClaimSemTravaTests(unittest.TestCase):
         self.assertIs(aberta.call_args.kwargs.get("lock"), False)
         self.assertEqual(aberta.call_args.kwargs.get("exclude_task_id"), self.task.id)
         reservada.assert_called_once()
-        # grupo exclusivo: sem o parâmetro `lock`, ou seja, no padrão (com trava)
-        self.assertNotIn("lock", reservada.call_args.kwargs)
+        self.assertIs(reservada.call_args.kwargs.get("lock"), False)
 
     def test_outra_task_aberta_continua_recusando_o_claim(self):
         outra = mock.Mock(id=999)

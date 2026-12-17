@@ -929,9 +929,12 @@ class WorkerService:
             self.db.rollback()
             raise ValidationException("Automacao ja possui outra task aberta.")
 
+        # Também sem trava: é só recusa rápida; a exclusão de verdade é a trava do grupo (acquire_for_task, abaixo),
+        # protegida pelo índice único de locks (plano de escala do banco, passo 4).
         if self.task_repository.get_reserved_task_for_exclusive_groups(
             task.automation_id,
             exclude_task_id=task.id,
+            lock=False,
         ):
             self.db.rollback()
             raise ValidationException(

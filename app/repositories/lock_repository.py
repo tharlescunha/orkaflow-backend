@@ -14,15 +14,18 @@ class LockRepository:
         stmt = select(Lock).where(Lock.id == lock_id)
         return self.db.execute(stmt).scalar_one_or_none()
 
-    def get_active_by_key(self, lock_key: str) -> Lock | None:
+    def get_active_by_key(self, lock_key: str, *, lock: bool = True) -> Lock | None:
+        """Lock ativo da chave. `lock=False` lê sem trava: quem garante uma só trava ativa por chave é o índice único
+        uq_locks_active_lock_key (plano de escala do banco, passo 4)."""
         stmt = (
             select(Lock)
-            .with_hint(Lock, "WITH (UPDLOCK, ROWLOCK, HOLDLOCK)", "mssql")
             .where(Lock.lock_key == lock_key)
             .where(Lock.active == True)
             .where(Lock.released_at.is_(None))
             .order_by(Lock.id.desc())
         )
+        if lock:
+            stmt = stmt.with_hint(Lock, "WITH (UPDLOCK, ROWLOCK, HOLDLOCK)", "mssql")
         return self.db.execute(stmt).scalars().first()
 
     def list_active_expired(self, now: datetime) -> list[Lock]:

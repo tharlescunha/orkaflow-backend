@@ -41,7 +41,8 @@ class LockService:
 
     def is_key_locked(self, lock_key: str) -> bool:
         """True se existe lock ativo, não expirado e de task ainda aberta para a chave."""
-        lock = self.repository.get_active_by_key(lock_key)
+        # Só decide se a fila pula o candidato: leitura sem trava.
+        lock = self.repository.get_active_by_key(lock_key, lock=False)
         if not lock:
             return False
         return not self._is_stale(lock, datetime.now(UTC))
@@ -64,7 +65,9 @@ class LockService:
     ):
         now = datetime.now(UTC)
 
-        active_lock = self.repository.get_active_by_key(lock_key)
+        # Sem trava de faixa: duas aquisições da mesma chave (ex.: grupo exclusivo) travavam uma à outra ao gravar.
+        # O índice único uq_locks_active_lock_key deixa só uma passar; a outra cai no IntegrityError abaixo.
+        active_lock = self.repository.get_active_by_key(lock_key, lock=False)
         if active_lock:
             if active_lock.owner_task_id != task.id and not self._is_stale(active_lock, now):
                 raise ValidationException(message)
