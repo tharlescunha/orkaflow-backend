@@ -29,3 +29,8 @@ def retry_on_deadlock(fn: Callable[[], T], on_retry: Callable[[], None] | None =
                 on_retry()
             time.sleep(pause * attempt)
     raise RuntimeError("inalcançável")
+
+
+def run_with_retry(db, fn: Callable[[], T]) -> T:
+    """Atalho das rotas do worker: roda `fn` e, em deadlock (1205), desfaz a transação da sessão `db` e repete."""
+    return retry_on_deadlock(fn, on_retry=db.rollback)

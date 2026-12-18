@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.db_retry import run_with_retry
 from app.schemas.env_variable import WorkerTaskEnvResponse
 from app.schemas.task import TaskRead
 from app.schemas.worker import (
@@ -73,7 +74,7 @@ def release_startup_locks(
 @router.post("/{task_id}/claim", response_model=WorkerTaskClaimResponse)
 def claim_task(task_id: int, payload: WorkerTaskClaimRequest, db: Session = Depends(get_db)):
     service = WorkerService(db)
-    return service.claim_task(task_id, payload)
+    return run_with_retry(db, lambda: service.claim_task(task_id, payload))
 
 
 @router.post("/{task_id}/status", response_model=WorkerTaskStatusCheckResponse)
@@ -83,7 +84,7 @@ def check_task_status(
     db: Session = Depends(get_db),
 ):
     service = WorkerService(db)
-    return service.check_task_status(task_id, payload)
+    return run_with_retry(db, lambda: service.check_task_status(task_id, payload))
 
 
 @router.post("/{task_id}/env", response_model=WorkerTaskEnvResponse)
@@ -104,7 +105,7 @@ def update_task_status(
     db: Session = Depends(get_db),
 ):
     service = WorkerService(db)
-    return service.update_task_status(task_id, payload)
+    return run_with_retry(db, lambda: service.update_task_status(task_id, payload))
 
 
 @router.post("/{task_id}/finish", response_model=TaskRead)
@@ -114,39 +115,39 @@ def finish_task(
     db: Session = Depends(get_db),
 ):
     service = WorkerService(db)
-    return service.finish_task(task_id, payload)
+    return run_with_retry(db, lambda: service.finish_task(task_id, payload))
 
 
 @router.post("/{task_id}/progress", response_model=WorkerTaskProgressResponse)
 def update_task_progress(task_id: int, payload: WorkerTaskProgressRequest, db: Session = Depends(get_db)):
     """Etapa atual do robô (maestro.step): aparece na lista e no detalhe da task."""
     service = WorkerService(db)
-    return service.update_task_progress(task_id, payload)
+    return run_with_retry(db, lambda: service.update_task_progress(task_id, payload))
 
 
 @router.post("/{task_id}/attachments", response_model=WorkerTaskAttachmentResponse)
 def create_task_attachment(task_id: int, payload: WorkerTaskAttachmentCreate, db: Session = Depends(get_db)):
     """Arquivo anexado pelo robô (maestro.attach): aparece no detalhe da task para download."""
     service = WorkerService(db)
-    return service.create_task_attachment(task_id, payload)
+    return run_with_retry(db, lambda: service.create_task_attachment(task_id, payload))
 
 
 @router.post("/{task_id}/items", response_model=WorkerTaskItemsResponse)
 def create_task_items(task_id: int, payload: WorkerTaskItemsCreate, db: Session = Depends(get_db)):
     """Itens reportados pelo robô (maestro.item), em lote: cada um com o resultado (sucesso, erro de negócio ou de aplicação)."""
     service = WorkerService(db)
-    return service.create_task_items(task_id, payload)
+    return run_with_retry(db, lambda: service.create_task_items(task_id, payload))
 
 
 @router.post("/{task_id}/queue/claim", response_model=WorkerQueueClaimResponse)
 def claim_queue_items(task_id: int, payload: WorkerQueueClaimRequest, db: Session = Depends(get_db)):
     """Reserva para a task itens pendentes da fila de entrada da automação (até 200). Sem fila, devolve lista vazia."""
     service = WorkerService(db)
-    return service.claim_queue_items(task_id, payload)
+    return run_with_retry(db, lambda: service.claim_queue_items(task_id, payload))
 
 
 @router.post("/{task_id}/credential-alert", response_model=WorkerCredentialAlertResponse)
 def report_credential_alert(task_id: int, payload: WorkerCredentialAlertRequest, db: Session = Depends(get_db)):
     """Robô avisou que a credencial não serve mais (senha expirada, incorreta ou usuário bloqueado)."""
     service = WorkerService(db)
-    return service.report_credential_alert(task_id, payload)
+    return run_with_retry(db, lambda: service.report_credential_alert(task_id, payload))
