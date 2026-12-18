@@ -30,6 +30,31 @@ Use `--solicitante "Nome"` só quando outra pessoa pediu aquilo. Depois faça o 
 
 ---
 
+## v3.16.1.1 · Correção · 2026-12-18 09:27
+
+**Rotas do worker repetem a chamada quando o banco dá deadlock**
+
+- **Commits:** backend `9c95301`
+
+**Problema:** Quando o SQL Server escolhia uma chamada do worker como vítima de deadlock (erro 1205), o worker recebia erro 500 em operações como reservar task, mudar status, enviar logs e itens.
+
+**Solução:** As rotas curtas do worker agora desfazem a transação e repetem a chamada até 3 vezes (pausa de 0,2 s e 0,4 s). Outros erros seguem iguais.
+
+<details>
+<summary>Arquivos alterados (7)</summary>
+
+- `M` backend · `app/api/v1/worker_credential_pools.py`
+- `M` backend · `app/api/v1/worker_errors.py`
+- `M` backend · `app/api/v1/worker_logs.py`
+- `M` backend · `app/api/v1/worker_tasks.py`
+- `M` backend · `app/api/v1/worker_telemetry.py`
+- `M` backend · `app/core/db_retry.py`
+- `A` backend · `tests/test_rotas_worker_retentativa.py`
+
+</details>
+
+---
+
 ## v3.16.1.0 · Melhoria · 2026-12-18 08:42
 
 **Menu AI e tela de Skills com o guia completo do Padrão PPI**
