@@ -30,6 +30,34 @@ Use `--solicitante "Nome"` só quando outra pessoa pediu aquilo. Depois faça o 
 
 ---
 
+## v3.16.1.0 · Melhoria · 2026-12-18 08:42
+
+**Menu AI e tela de Skills com o guia completo do Padrão PPI**
+
+- **Commits:** frontend `c581d3c`
+
+**Problema:** A skill do Padrão PPI não tinha onde ser consultada no Regente, e o AI Usage ficava misturado com o grupo Status.
+
+**Solução:** Novo grupo AI no menu, com AI Usage e Skills. A tela Skills lista as skills e abre a documentação inteira de cada uma (Padrão PPI: guia completo, formatado, com índice, texto original, copiar e baixar).
+
+<details>
+<summary>Arquivos alterados (10)</summary>
+
+- `M` frontend · `package-lock.json`
+- `M` frontend · `package.json`
+- `M` frontend · `src/app/router/index.tsx`
+- `A` frontend · `src/components/markdown/full-markdown.tsx`
+- `A` frontend · `src/components/markdown/section-id.ts`
+- `A` frontend · `src/content/skills/index.ts`
+- `A` frontend · `src/content/skills/padrao-ppi/GUIA-COMPLETO.md`
+- `M` frontend · `src/lib/navigation.ts`
+- `A` frontend · `src/pages/ai/skill-detail-page.tsx`
+- `A` frontend · `src/pages/ai/skills-page.tsx`
+
+</details>
+
+---
+
 ## v3.16.0.0 · Geral · 2026-12-17 16:50
 
 **Escala do banco, passo 5: o dispatcher confirma a transação a cada task**
