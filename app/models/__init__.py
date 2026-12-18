@@ -19,6 +19,7 @@ from app.models.notification import Notification
 from app.models.repository import Repository
 from app.models.runner import Runner
 from app.models.runner_config import RunnerConfig
+from app.models.runner_screenshot import RunnerScreenshot
 from app.models.schedule import Schedule
 from app.models.task import Task
 from app.models.task_error import TaskError
@@ -61,6 +62,7 @@ __all__ = [
     "Permission",
     "Runner",
     "RunnerConfig",
+    "RunnerScreenshot",
     "Bot",
     "BotVersion",
     "Automation",

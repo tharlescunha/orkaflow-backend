@@ -28,6 +28,7 @@ from app.models.task_error import TaskError
 from app.models.task_log import TaskLog
 from app.models.user import User
 from app.schemas.task import TaskCreate, TaskParameterCreate
+from app.services import runner_screenshot_store
 from app.services.bot_version_service import BotVersionService
 from app.services.schedule_service import ScheduleService
 from app.services.task_rules import EXECUTING_STATUSES, RUNNER_OFFLINE_AFTER_SECONDS, as_aware
@@ -386,15 +387,16 @@ def tela_da_maquina(db: Session, user: User, args: dict) -> dict:
     """Último print da tela da máquina (o worker manda a cada poucos segundos enquanto roda task)."""
     runner = _find_runner(db, args.get("maquina"))
     base = _runner_state(runner, 0)
-    base["ultimo_print_em"] = _dt(runner.last_screenshot_at)
-    image = _image_payload(runner.last_screenshot_image)
+    shot_at = runner_screenshot_store.latest_at(db, runner)
+    base["ultimo_print_em"] = _dt(shot_at)
+    image = _image_payload(runner_screenshot_store.latest_image(db, runner))
     if image is None:
         base["print"] = None
         base["aviso"] = "Esta máquina ainda não enviou print de tela (o worker só manda enquanto uma task roda)."
         return base
     age = None
-    if runner.last_screenshot_at:
-        age = int((datetime.now(UTC) - as_aware(runner.last_screenshot_at)).total_seconds())
+    if shot_at:
+        age = int((datetime.now(UTC) - as_aware(shot_at)).total_seconds())
     base["print"] = {"idade_segundos": age, "tamanho_bytes": image["bytes"], "tipo": image["mimeType"]}
     if age is not None and age > 600:
         base["aviso"] = "O print tem mais de 10 minutos: pode não refletir a tela atual."

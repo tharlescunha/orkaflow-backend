@@ -1,10 +1,12 @@
 """Tela congelada: o print que não muda enquanto o sinal de vida segue chegando (caso SRVVM824, 02/12/2026)."""
 import base64
+import re
 import unittest
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 from app.schemas.runner import RunnerRead
+from app.services import runner_screenshot_store
 from app.services.runner_service import RunnerService
 from app.services.screen_watch import MAX_SAMPLE_AGE_SECONDS, ScreenWatch, screen_watch
 from app.services.worker_service import WorkerService
@@ -63,7 +65,7 @@ class ScreenshotUploadTests(unittest.TestCase):
         # Imagem diferente zera; o upload continua gravando a última imagem como sempre.
         self._upload(b"imagem-2")
         self.db.refresh(runner)
-        self.assertEqual(runner.last_screenshot_image, b"imagem-2")
+        self.assertEqual(runner_screenshot_store.latest_image(self.db, runner), b"imagem-2")
 
     def test_frozen_runner_is_reported_after_ten_minutes_of_identical_prints(self):
         screen_watch.observe(self.runner.id, "igual", datetime.now(UTC) - timedelta(minutes=70))
@@ -86,7 +88,7 @@ class ScreenshotBlobWriteTests(ScreenshotUploadTests):
         statements = []
 
         def capture(conn, cursor, statement, parameters, context, executemany):
-            if statement.lstrip().upper().startswith("UPDATE") and "last_screenshot_image" in statement:
+            if statement.lstrip().upper().startswith("UPDATE RUNNER_SCREENSHOTS") and re.search(r"SET.*\bimage\b", statement, re.S):
                 statements.append(statement)
 
         event.listen(self.db.get_bind(), "before_cursor_execute", capture)
@@ -97,30 +99,36 @@ class ScreenshotBlobWriteTests(ScreenshotUploadTests):
         self.db.expire_all()
         return self.db.get(type(self.runner), self.runner.id)
 
+    def _image(self):
+        return runner_screenshot_store.latest_image(self.db, self._stored())
+
+    def _at(self):
+        return runner_screenshot_store.latest_at(self.db, self._stored())
+
     def test_same_image_only_advances_the_time(self):
         self._upload(b"tela-a")
-        first_at = self._stored().last_screenshot_at
+        first_at = self._at()
         writes = self._blob_updates()
         self._upload(b"tela-a")
         self._upload(b"tela-a")
         self.assertEqual(writes, [])  # nenhum UPDATE com o blob
-        runner = self._stored()
-        self.assertEqual(runner.last_screenshot_image, b"tela-a")
-        self.assertGreater(runner.last_screenshot_at, first_at)
+        self.assertEqual(self._image(), b"tela-a")
+        self.assertGreater(self._at(), first_at)
 
     def test_new_image_is_written(self):
         self._upload(b"tela-a")
         self._upload(b"tela-b")
-        self.assertEqual(self._stored().last_screenshot_image, b"tela-b")
+        self.assertEqual(self._image(), b"tela-b")
         self._upload(b"tela-b")
-        self.assertEqual(self._stored().last_screenshot_image, b"tela-b")
+        self.assertEqual(self._image(), b"tela-b")
 
-    def test_after_an_api_restart_the_image_is_written_again(self):
+    def test_after_an_api_restart_the_same_image_is_still_not_rewritten(self):
+        # O resumo da imagem fica no banco (passo 6): reiniciar a API não faz regravar o blob.
         self._upload(b"tela-a")
-        screen_watch.forget(self.runner.id)  # reiniciar a API zera a memória
+        screen_watch.forget(self.runner.id)
         writes = self._blob_updates()
         self._upload(b"tela-a")
-        self.assertEqual(len(writes), 1)
+        self.assertEqual(writes, [])
 
     def test_failed_write_does_not_make_the_next_one_be_skipped(self):
         self._upload(b"tela-a")
@@ -139,7 +147,7 @@ class ScreenshotBlobWriteTests(ScreenshotUploadTests):
         self.db.rollback()
         self.db.commit = original_commit
         self._upload(b"tela-b")
-        self.assertEqual(self._stored().last_screenshot_image, b"tela-b")
+        self.assertEqual(self._image(), b"tela-b")
 
 
 if __name__ == "__main__":

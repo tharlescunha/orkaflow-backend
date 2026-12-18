@@ -62,6 +62,7 @@ from app.services.capacity_service import (
 )
 from app.services.lock_service import LockService
 from app.services.queue_reasons import WaitReason, describe_wait_reason, set_waiting_reason
+from app.services import runner_screenshot_store
 from app.services.screen_watch import screen_watch
 from app.services.task_events import add_task_error, add_task_log
 from app.services.task_rules import (
@@ -191,16 +192,10 @@ class WorkerService:
         # Tela congelada: o resumo da imagem que não muda por muito tempo (ver screen_watch).
         digest = hashlib.md5(image_bytes, usedforsecurity=False).hexdigest()
 
-        # D2: imagem igual à última já gravada (tela parada é o caso comum): só avança o horário, sem regravar o blob de
-        # ~200 KB. Só vale se a API já guardou esta mesma imagem (memória da instância); na dúvida grava normalmente.
-        if screen_watch.last_digest(runner.id) == digest and runner.last_screenshot_at is not None:
-            runner.last_screenshot_at = now
-        else:
-            runner.last_screenshot_image = image_bytes
-            runner.last_screenshot_at = now
-
-        self.db.add(runner)
-        self.db.commit()
+        # Escala do banco, passo 6: o print vai para a tabela própria (runner_screenshots), sem tocar na linha da
+        # máquina. Imagem igual à gravada (tela parada é o caso comum) só avança o horário, sem regravar o blob de
+        # ~200 KB; o resumo fica no banco, então vale entre reinícios e instâncias.
+        runner_screenshot_store.save(self.db, runner.id, image_bytes, digest, now)
         # Só depois do commit: se a gravação falhar, a próxima tentativa não é pulada como "igual".
         screen_watch.observe(runner.id, digest, now)
         self.db.refresh(runner)
@@ -209,7 +204,7 @@ class WorkerService:
         return WorkerScreenshotUploadResponse(
             message="Screenshot do runner atualizado com sucesso.",
             runner_id=runner.id,
-            last_screenshot_at=runner.last_screenshot_at,
+            last_screenshot_at=now,
         )
 
     def create_runtime_event(self, payload) -> WorkerRuntimeEventResponse:

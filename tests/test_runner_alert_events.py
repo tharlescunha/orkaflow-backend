@@ -205,7 +205,9 @@ class FrozenScreenAlertTests(RunnerAlertBase):
             response = self._upload(b"tela")
         self.assertEqual(response.runner_id, self.runner.id)
         self.db.refresh(self.runner)
-        self.assertEqual(self.runner.last_screenshot_image, b"tela")
+        from app.services import runner_screenshot_store
+
+        self.assertEqual(runner_screenshot_store.latest_image(self.db, self.runner), b"tela")
 
 
 if __name__ == "__main__":

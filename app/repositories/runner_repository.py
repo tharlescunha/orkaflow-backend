@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.domain.enums import RunnerStatus, TaskStatus
 from app.models.automation import Automation
 from app.models.automation_runner import AutomationRunner
+from app.services import runner_screenshot_store
 from app.models.runner import Runner
 from app.models.runner_config import RunnerConfig
 from app.models.task import Task
@@ -120,6 +121,7 @@ class RunnerRepository:
         runner.status = RunnerStatus.OFFLINE
         runner.last_screenshot_image = None
         runner.last_screenshot_at = None
+        runner_screenshot_store.clear(self.db, runner.id)
 
         self.db.add(runner)
         self.db.commit()

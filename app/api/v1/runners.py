@@ -14,6 +14,7 @@ from app.schemas.runner import (
 )
 from app.models.user import User
 from app.schemas.common import OrkaBaseSchema
+from app.services import runner_screenshot_store
 from app.services.audit_log_service import record_safely
 from app.services.runner_service import RunnerService
 from app.services.token_rotation_service import TokenRotationService
@@ -117,10 +118,9 @@ def get_runner_screenshot(
     if not runner:
         raise NotFoundException("Runner não encontrado.")
 
-    if not runner.last_screenshot_image:
+    image_data = runner_screenshot_store.latest_image(db, runner)
+    if not image_data:
         raise NotFoundException("Screenshot do runner não encontrado.")
-
-    image_data = runner.last_screenshot_image
 
     if isinstance(image_data, memoryview):
         image_bytes = image_data.tobytes()
