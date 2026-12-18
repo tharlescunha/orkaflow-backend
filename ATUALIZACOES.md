@@ -30,6 +30,29 @@ Use `--solicitante "Nome"` só quando outra pessoa pediu aquilo. Depois faça o 
 
 ---
 
+## v3.16.3.0 · Melhoria · 2026-12-18 15:50
+
+**Escala do banco, passo 7: menos escrita repetida nas linhas mais disputadas**
+
+- **Commits:** backend `ee3826a`
+
+**Problema:** O sinal de vida da máquina era gravado a cada chamada do worker (48 mil vezes por dia) e respondia por cerca de 42% do tempo de consulta do banco, só em espera de trava na linha da máquina. A renovação de trava e a atividade de task também gravavam a cada chamada.
+
+**Solução:** O sinal de vida só é regravado se o anterior tiver mais de 10 s (máquina offline grava sempre), a renovação de trava a cada 60 s e a atividade da task a cada 5 s. Os três intervalos são configuráveis (0 volta ao comportamento antigo) e não mudam nenhuma decisão: a máquina só é dada como offline após 180 s.
+
+<details>
+<summary>Arquivos alterados (5)</summary>
+
+- `M` backend · `app/core/config.py`
+- `M` backend · `app/repositories/lock_repository.py`
+- `M` backend · `app/services/worker_service.py`
+- `A` backend · `tests/test_escrita_espacada.py`
+- `M` backend · `tests/test_worker_lock_order.py`
+
+</details>
+
+---
+
 ## v3.16.2.0 · Melhoria · 2026-12-18 12:07
 
 **Escala do banco, passo 6: print da máquina em tabela própria**
