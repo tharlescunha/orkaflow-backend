@@ -66,6 +66,7 @@ from app.services import runner_screenshot_store
 from app.services.screen_watch import screen_watch
 from app.services.task_events import add_task_error, add_task_log
 from app.services.task_rules import (
+    as_aware,
     runner_in_maintenance,
     EXECUTING_STATUSES,
     FINAL_STATUSES,
@@ -126,8 +127,15 @@ class WorkerService:
         Atualiza last_heartbeat e, se o watchdog tinha deixado o runner OFFLINE
         (heartbeat atrasado, sync/instalação), volta para ONLINE.
         """
-        runner.last_heartbeat = datetime.now(UTC)
-        self.db.add(runner)
+        now = datetime.now(UTC)
+        offline = runner.status in (RunnerStatus.OFFLINE, RunnerStatus.BLOCKED)
+        min_gap = get_settings().runner_heartbeat_min_write_seconds
+        last = as_aware(runner.last_heartbeat)
+        # Escala do banco, passo 7: sinal de vida repetido em poucos segundos não regrava a linha da máquina (a mais
+        # disputada do banco). Máquina offline ou sem sinal anterior grava sempre.
+        if offline or last is None or min_gap <= 0 or (now - last).total_seconds() >= min_gap:
+            runner.last_heartbeat = now
+        self.db.add(runner)  # sem SQL se nada mudou; mantém a máquina na sessão (como antes)
         # BLOCKED não existe mais como decisão do sistema (só sobrou em dados antigos
         # de paradas forçadas de versões anteriores): o worker vivo volta a ficar ONLINE.
         if runner.enabled and runner.status in (RunnerStatus.OFFLINE, RunnerStatus.BLOCKED):
@@ -148,8 +156,14 @@ class WorkerService:
         """Atividade real da task: atualiza last_update_at e renova o lock se estiver aberta."""
         if task.status in FINAL_STATUSES:
             return
-        task.last_update_at = datetime.now(UTC)
-        self.db.add(task)
+        now = datetime.now(UTC)
+        last = as_aware(task.last_update_at)
+        min_gap = get_settings().task_touch_min_seconds
+        # Escala do banco, passo 7: várias atividades em poucos segundos gravam last_update_at uma vez só
+        # (o inactivity_timeout conta minutos).
+        if last is None or min_gap <= 0 or (now - last).total_seconds() >= min_gap:
+            task.last_update_at = now
+            self.db.add(task)
         if renew_lock and task.status in EXECUTING_STATUSES:
             self.lock_service.renew_task_locks(task)
 

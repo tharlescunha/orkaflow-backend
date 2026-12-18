@@ -48,6 +48,12 @@ class Settings(BaseSettings):
     credentials_encryption_key: str | None = Field(default=None, alias="CREDENTIALS_ENCRYPTION_KEY")
     # Dias de prints de erro guardados. 0 (padrão) = a limpeza automática em segundo plano fica desligada; a limpeza
     # manual (tela/rota de administrador e scripts/limpar_prints.py) funciona sempre.
+    # Escala do banco, passo 7: segundos mínimos entre duas gravações do mesmo dado "vivo". 0 = grava sempre (como antes).
+    # Máquina só é dada como offline após 180 s sem sinal e o lock/timeout de task é de minutos ou horas, então estes
+    # intervalos não mudam nenhuma decisão; só tiram escrita repetida das linhas mais disputadas (runners, locks, tasks).
+    runner_heartbeat_min_write_seconds: int = Field(default=10, alias="RUNNER_HEARTBEAT_MIN_WRITE_SECONDS", ge=0, le=60)
+    lock_renew_min_seconds: int = Field(default=60, alias="LOCK_RENEW_MIN_SECONDS", ge=0, le=600)
+    task_touch_min_seconds: int = Field(default=5, alias="TASK_TOUCH_MIN_SECONDS", ge=0, le=60)
     maintenance_screenshot_retention_days: int = Field(default=0, alias="MAINTENANCE_SCREENSHOT_RETENTION_DAYS", ge=0)
     # Dias de logs de task guardados (mínimo 30). 0 (padrão) = a limpeza automática fica desligada.
     maintenance_task_logs_retention_days: int = Field(default=0, alias="MAINTENANCE_TASK_LOGS_RETENTION_DAYS", ge=0)

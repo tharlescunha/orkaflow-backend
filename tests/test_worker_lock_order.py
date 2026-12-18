@@ -5,7 +5,7 @@ e só depois pediam o runner. Regra testada: a gravação do "worker vivo" (last
 antes de qualquer escrita em tasks ou locks da mesma chamada. Sessão com expire_on_commit=True, como em produção.
 """
 import unittest
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 from sqlalchemy import event
@@ -35,6 +35,8 @@ class LockOrderTests(unittest.TestCase):
                 active=True,
             )
         )
+        # Passo 7 (escala do banco): sinal de vida repetido em poucos segundos não regrava; aqui o último foi há 1 h.
+        self.r.last_heartbeat = datetime.now(UTC) - timedelta(hours=1)
         self.f.db.commit()
         self.task_id, self.runner_id = self.task.id, self.r.id
 
@@ -53,6 +55,14 @@ class LockOrderTests(unittest.TestCase):
             self.log.append("TASKS")
         elif s.startswith("UPDATE LOCKS"):
             self.log.append("LOCKS")
+
+    def _envelhecer_heartbeat(self):
+        from app.models.runner import Runner
+
+        runner = self.db.get(Runner, self.runner_id)
+        runner.last_heartbeat = datetime.now(UTC) - timedelta(hours=1)
+        self.db.commit()
+        self.log.clear()
 
     def _p(self, **extra):
         return SimpleNamespace(uuid=self.r.uuid, token=self.f.token, **extra)
@@ -104,6 +114,7 @@ class LockOrderTests(unittest.TestCase):
         self.svc.update_task_status(self.task_id, self._p(status=TaskStatus.RUNNING, **base))
         self._assert_alive_sozinho()
         self.log.clear()
+        self._envelhecer_heartbeat()  # a 2ª chamada vem segundos depois: passaria sem regravar (passo 7)
         self.svc.finish_task(self.task_id, self._p(status=TaskStatus.FINISHED, **base))
         self._assert_alive_sozinho()
         self.db.expire_all()

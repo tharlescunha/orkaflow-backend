@@ -3,7 +3,9 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.models.lock import Lock
+from app.services.task_rules import as_aware
 
 
 class LockRepository:
@@ -85,10 +87,19 @@ class LockRepository:
             .where(Lock.released_at.is_(None))
         )
         locks = list(self.db.execute(stmt).scalars().all())
+        # Escala do banco, passo 7: o prazo novo é "agora + timeout"; se o gravado já está a menos de
+        # `lock_renew_min_seconds` dele, a renovação não muda nada que importe e não grava.
+        min_gap = get_settings().lock_renew_min_seconds
+        new = as_aware(expires_at)
+        changed = False
         for lock in locks:
+            current = as_aware(lock.expires_at)
+            if min_gap > 0 and current is not None and new is not None and (new - current).total_seconds() < min_gap:
+                continue
             lock.expires_at = expires_at
             self.db.add(lock)
-        if locks:
+            changed = True
+        if changed:
             self.db.flush()
         return len(locks)
 
