@@ -30,6 +30,37 @@ Use `--solicitante "Nome"` só quando outra pessoa pediu aquilo. Depois faça o 
 
 ---
 
+## v3.16.2.0 · Melhoria · 2026-12-18 12:07
+
+**Escala do banco, passo 6: print da máquina em tabela própria**
+
+- **Commits:** backend `38e4a38`
+
+**Problema:** Cada print de tela das máquinas era gravado na própria linha da máquina, a mesma que o heartbeat e a reserva de task disputam, e o peso das imagens ficava na tabela mais quente do banco.
+
+**Solução:** O print agora vai para a tabela runner_screenshots, uma linha por máquina, sem tocar na linha da máquina. Imagem igual à gravada só atualiza o horário, mesmo depois de reiniciar a API. A leitura cai na coluna antiga enquanto a máquina não enviar um print novo.
+
+<details>
+<summary>Arquivos alterados (13)</summary>
+
+- `A` backend · `alembic/versions/c6e8a0b2d4f7_runner_screenshots.py`
+- `M` backend · `app/api/v1/runners.py`
+- `M` backend · `app/api/v1/worker_screenshot.py`
+- `M` backend · `app/mcp/tools.py`
+- `M` backend · `app/models/__init__.py`
+- `A` backend · `app/models/runner_screenshot.py`
+- `M` backend · `app/repositories/runner_repository.py`
+- `A` backend · `app/services/runner_screenshot_store.py`
+- `M` backend · `app/services/runner_service.py`
+- `M` backend · `app/services/worker_service.py`
+- `A` backend · `tests/test_print_em_tabela_propria.py`
+- `M` backend · `tests/test_runner_alert_events.py`
+- `M` backend · `tests/test_screen_watch.py`
+
+</details>
+
+---
+
 ## v3.16.1.1 · Correção · 2026-12-18 09:27
 
 **Rotas do worker repetem a chamada quando o banco dá deadlock**
