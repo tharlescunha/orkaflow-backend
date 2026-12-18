@@ -30,6 +30,43 @@ Use `--solicitante "Nome"` só quando outra pessoa pediu aquilo. Depois faça o 
 
 ---
 
+## v3.16.4.0 · Melhoria · 2026-12-18 16:46
+
+**Skills: Padrão PPI 0.2.0 com as 8 skills, instalação copiável e guia completo**
+
+- **Commits:** frontend `6e78ef2`
+
+**Problema:** A tela de Skills mostrava só o guia da versão 0.1.2 do Padrão PPI, que agora foi dividido em 8 skills pequenas, e não trazia os comandos de instalação.
+
+**Solução:** O card do Padrão PPI (plugin 0.2.0, guia 2.0) traz os comandos de instalação e atualização com botão de copiar, as 8 skills (cada uma abre a própria página), o guia completo e o como alterar. As páginas têm índice pelos títulos ## e ###, botão de copiar nos blocos de código e não mostram comentários HTML.
+
+<details>
+<summary>Arquivos alterados (19)</summary>
+
+- `M` frontend · `src/app/router/index.tsx`
+- `A` frontend · `src/components/common/copy-button.tsx`
+- `M` frontend · `src/components/markdown/full-markdown.tsx`
+- `M` frontend · `src/components/markdown/section-id.ts`
+- `M` frontend · `src/content/skills/index.ts`
+- `M` frontend · `src/content/skills/padrao-ppi/GUIA-COMPLETO.md`
+- `A` frontend · `src/content/skills/padrao-ppi/guia/00-comece-aqui.md`
+- `A` frontend · `src/content/skills/padrao-ppi/guia/como-alterar.md`
+- `A` frontend · `src/content/skills/padrao-ppi/guia/ppi-codigo.md`
+- `A` frontend · `src/content/skills/padrao-ppi/guia/ppi-commit.md`
+- `A` frontend · `src/content/skills/padrao-ppi/guia/ppi-documentacao.md`
+- `A` frontend · `src/content/skills/padrao-ppi/guia/ppi-entrega.md`
+- `A` frontend · `src/content/skills/padrao-ppi/guia/ppi-manual.md`
+- `A` frontend · `src/content/skills/padrao-ppi/guia/ppi-padrao.md`
+- `A` frontend · `src/content/skills/padrao-ppi/guia/ppi-projeto.md`
+- `A` frontend · `src/content/skills/padrao-ppi/guia/ppi-task.md`
+- `M` frontend · `src/pages/ai/skill-detail-page.tsx`
+- `M` frontend · `src/pages/ai/skills-page.tsx`
+- `A` frontend · `src/pages/ai/toc.ts`
+
+</details>
+
+---
+
 ## v3.16.3.0 · Melhoria · 2026-12-18 15:50
 
 **Escala do banco, passo 7: menos escrita repetida nas linhas mais disputadas**
