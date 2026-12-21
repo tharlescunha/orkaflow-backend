@@ -75,6 +75,8 @@ class WorkerHeartbeatResponse(OrkaBaseSchema):
     update_request_id: str | None = None
     # O painel pediu a troca do token da máquina (S10): o worker gera um novo, envia e reinicia.
     rotate_token: bool = False
+    # O painel pediu a troca do endereço da API (dez/2026): o worker testa o novo e, se responder, passa a usá-lo.
+    api_base_url: str | None = None
 
 
 class WorkerRotateTokenRequest(OrkaBaseSchema):

@@ -3525,6 +3525,17 @@ GUIDE.update({
         "example_request": {"enabled": True},
         "example_response": {"enabled": True},
     },
+    "GET /api/v1/settings/workers/api-url": {
+        "summary": "Endereço da API que as máquinas listadas devem passar a usar",
+        "description": "Mostra a troca de endereço da API pedida às máquinas (`url` e `runner_ids`). Vazio significa que ninguém troca. Só administrador.",
+        "example_response": {"url": "https://orkaflow-regente-br.azurewebsites.net", "runner_ids": [48]},
+    },
+    "PUT /api/v1/settings/workers/api-url": {
+        "summary": "Pede que as máquinas listadas troquem o endereço da API",
+        "description": "Grava o endereço novo e as máquinas (`runner_ids`) que devem usá-lo; o heartbeat o devolve só a elas. O worker testa o endereço antes de trocar e volta sozinho ao antigo se ele não responder. `url` vazia desliga. Aceita só `https://`. Só administrador.",
+        "example_request": {"url": "https://orkaflow-regente-br.azurewebsites.net", "runner_ids": [48]},
+        "example_response": {"url": "https://orkaflow-regente-br.azurewebsites.net", "runner_ids": [48]},
+    },
     "GET /api/v1/ai-usage/seen-keys": {
         "summary": "Campos que a telemetria do Claude Code envia e se o Regente os usa",
         "description": "Catálogo, em memória, dos campos (só os nomes e o tipo, nunca os valores) que chegam pela telemetria, por origem (`resource`, `log` ou `metric`) e por evento ou métrica, com a contagem e `used` (se o Regente lê e grava o campo). `ignored_events` lista os eventos e métricas que chegam e não são gravados. Zera quando o servidor reinicia e se enche de novo em minutos; `since` diz desde quando.\n\nExige `Authorization: Bearer <token>` de um **administrador** (role legada `admin` ou perfil com a permissão `users:admin`); outros usuários recebem 403.",

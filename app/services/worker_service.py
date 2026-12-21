@@ -569,7 +569,17 @@ class WorkerService:
             update_requested=runner.worker_update_requested_at is not None,
             update_request_id=update_request_id(runner.worker_update_requested_at),
             rotate_token=rotation.is_requested(runner.id),
+            api_base_url=self._api_url_for(runner.id),
         )
+
+    def _api_url_for(self, runner_id: int) -> str | None:
+        """Troca de endereço da API pedida pelo painel. Nunca derruba o heartbeat."""
+        try:
+            from app.services.worker_api_url_service import WorkerApiUrlService
+
+            return WorkerApiUrlService(self.db).url_for(runner_id)
+        except Exception:  # noqa: BLE001
+            return None
 
     def rotate_runner_token(self, payload):
         """S10: o worker manda o token novo (gerado nele) autenticado com o atual. Idempotente."""

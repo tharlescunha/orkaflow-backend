@@ -45,3 +45,9 @@ class WorkerUpdateResult(OrkaBaseSchema):
 
 class WorkerPackageSwitch(OrkaBaseSchema):
     enabled: bool
+
+
+class WorkerApiUrlSwitch(OrkaBaseSchema):
+    # Vazio desliga. Só as máquinas em runner_ids recebem o endereço novo.
+    url: str | None = Field(default=None, max_length=300)
+    runner_ids: list[int] | None = None

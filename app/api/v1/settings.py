@@ -13,6 +13,7 @@ from app.schemas.git_environment import (
     GitUrlCheckResult,
 )
 from app.schemas.worker_release import (
+    WorkerApiUrlSwitch,
     WorkerPackageSwitch,
     WorkerReleaseOverview,
     WorkerReleaseSettings,
@@ -20,6 +21,7 @@ from app.schemas.worker_release import (
     WorkerUpdateResult,
 )
 from app.services.git_environment_service import GitEnvironmentService
+from app.services.worker_api_url_service import WorkerApiUrlService
 from app.services.worker_package_service import WorkerPackageService
 from app.services.worker_release_service import WorkerReleaseService
 
@@ -87,6 +89,18 @@ def set_worker_package_enabled(payload: WorkerPackageSwitch, db: Session = Depen
     """Liga ou desliga a entrega do pacote do worker pelo Regente (desligada por padrão)."""
     WorkerPackageService(db).set_enabled(payload.enabled)
     return {"enabled": payload.enabled}
+
+
+@router.get("/workers/api-url")
+def get_worker_api_url(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    """Endereço da API que as máquinas listadas devem passar a usar (vazio = ninguém troca)."""
+    return WorkerApiUrlService(db).current()
+
+
+@router.put("/workers/api-url")
+def set_worker_api_url(payload: WorkerApiUrlSwitch, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    """Pede que as máquinas listadas troquem o endereço da API (o worker testa antes e volta sozinho se falhar)."""
+    return WorkerApiUrlService(db).set(payload.url, payload.runner_ids)
 
 
 @router.delete("/workers/update/{runner_id}")
