@@ -30,6 +30,29 @@ Use `--solicitante "Nome"` só quando outra pessoa pediu aquilo. Depois faça o 
 
 ---
 
+## v3.16.5.0 · Melhoria · 2026-12-21 16:31
+
+**Print da tela da máquina em JPEG: cinco vezes menor**
+
+- **Commits:** backend `6cd4d4b` · worker `ebe9d29`
+
+**Problema:** O print da tela de cada máquina era enviado em PNG (cerca de 870 KB no RPA14) e gravado no banco, o que respondia por 98% do log de escrita do banco.
+
+**Solução:** O worker passa a enviar o print em JPEG (qualidade 70, cerca de 177 KB, 4,9 vezes menor). O backend aceita os dois formatos e a rota do print devolve o tipo certo. A redução vale em cada máquina depois que ela receber o worker novo; dá para voltar ao PNG pela variável ORKAFLOW_SCREENSHOT_FORMAT.
+
+<details>
+<summary>Arquivos alterados (5)</summary>
+
+- `M` backend · `app/api/v1/runners.py`
+- `M` backend · `tests/test_print_em_tabela_propria.py`
+- `M` worker · `app/core/constants.py`
+- `M` worker · `app/runtime/screenshot_reporter.py`
+- `M` worker · `tests/test_screenshot_reporter.py`
+
+</details>
+
+---
+
 ## v3.16.4.0 · Melhoria · 2026-12-18 16:46
 
 **Skills: Padrão PPI 0.2.0 com as 8 skills, instalação copiável e guia completo**
