@@ -133,9 +133,12 @@ def get_runner_screenshot(
     else:
         raise NotFoundException("Formato da imagem inválido.")
 
+    # O worker novo manda JPEG (menor, alivia o banco); o antigo manda PNG. O tipo sai pelo cabeçalho do arquivo.
+    media_type = "image/jpeg" if image_bytes[:2] == b"\xff\xd8" else "image/png"
+
     return Response(
         content=image_bytes,
-        media_type="image/png",
+        media_type=media_type,
         headers={"Cache-Control": "no-store"},
     )
 

@@ -94,3 +94,25 @@ class PrintEmTabelaPropriaTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TipoDaImagemDoPrintTests(unittest.TestCase):
+    """O worker novo manda JPEG e o antigo PNG: a tela da máquina responde com o tipo certo."""
+
+    def setUp(self):
+        self.f = Fixture()
+        self.db = self.f.db
+        self.runner = self.f.runner("r2")
+        self.db.commit()
+
+    def _tipo(self, conteudo: bytes) -> str:
+        from app.api.v1.runners import get_runner_screenshot
+
+        runner_screenshot_store.save(self.db, self.runner.id, conteudo, "d" * 32, datetime.now(UTC))
+        return get_runner_screenshot(self.runner.id, db=self.db).media_type
+
+    def test_jpeg_responde_como_jpeg(self):
+        self.assertEqual(self._tipo(b"\xff\xd8\xff\xe0jpeg"), "image/jpeg")
+
+    def test_png_continua_png(self):
+        self.assertEqual(self._tipo(b"\x89PNG\r\n\x1a\nxx"), "image/png")
