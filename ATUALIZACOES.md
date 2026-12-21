@@ -30,6 +30,37 @@ Use `--solicitante "Nome"` só quando outra pessoa pediu aquilo. Depois faça o 
 
 ---
 
+## v3.16.6.0 · Melhoria · 2026-12-21 18:41
+
+**Troca do endereço da API nas máquinas pelo Regente (desligada por padrão)**
+
+- **Commits:** backend `2f04f1b` · worker `7488780`
+
+**Problema:** Para mudar a API de região era preciso editar o arquivo de configuração de cada máquina, sem teste prévio e sem volta.
+
+**Solução:** O Regente pode pedir a máquinas escolhidas que passem a usar um endereço novo. O worker testa o endereço antes, só troca se ele responder e volta sozinho ao antigo se não responder. Nada muda até alguém usar a nova opção.
+
+<details>
+<summary>Arquivos alterados (13)</summary>
+
+- `M` backend · `app/api/v1/settings.py`
+- `M` backend · `app/integration/api_guide.py`
+- `M` backend · `app/schemas/worker.py`
+- `M` backend · `app/schemas/worker_release.py`
+- `A` backend · `app/services/worker_api_url_service.py`
+- `M` backend · `app/services/worker_service.py`
+- `A` backend · `docs/PLANO_API_BRAZIL_SOUTH_2026-12-21.md`
+- `A` backend · `tests/test_worker_api_url.py`
+- `M` worker · `app/core/config_models.py`
+- `A` worker · `app/runtime/api_url_switch.py`
+- `M` worker · `app/runtime/main.py`
+- `M` worker · `app/runtime/services.py`
+- `A` worker · `tests/test_api_url_switch.py`
+
+</details>
+
+---
+
 ## v3.16.5.0 · Melhoria · 2026-12-21 16:31
 
 **Print da tela da máquina em JPEG: cinco vezes menor**
