@@ -186,3 +186,50 @@ class RotasTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UsoTests(unittest.TestCase):
+    def setUp(self):
+        service.clear_cache()
+        self.addCleanup(service.clear_cache)
+
+    def test_veredito_do_plano_pela_carga(self):
+        self.assertEqual(service.verdict_for([5, 8, 10, 7, 6, 9, 12, 8]), "sobrando")
+        self.assertEqual(service.verdict_for([40, 45, 50, 42, 48, 44, 46]), "bom")
+        self.assertEqual(service.verdict_for([90, 92, 95, 91, 93, 94, 96]), "no_limite")
+        self.assertEqual(service.verdict_for([10, 20]), "sem_dados")
+
+    def test_armazenamento_vira_valor_calculado_pelo_uso(self):
+        item = {"id": "/s/stg", "type": "Microsoft.Storage/storageAccounts", "location": "brazilsouth", "plan": "Standard_LRS",
+                "cost_kind": "variavel", "cost_usd": None, "cost_note": "", "paid": True}
+        gb = 10 * 1024 ** 3
+        with mock.patch.object(service, "_metrics", return_value={"UsedCapacity": [{"average": gb}]}), \
+                mock.patch.object(service, "storage_gb_price", return_value=0.03):
+            service._enrich_by_usage([item])
+        self.assertEqual(item["cost_kind"], "calculado")
+        self.assertAlmostEqual(item["cost_usd"], 0.3)
+        self.assertIn("10,00 GB", item["usage_hint"])
+
+    def test_cofre_e_insights_pequenos_ficam_calculados_com_valor_perto_de_zero(self):
+        cofre = {"id": "/s/kv", "type": "Microsoft.KeyVault/vaults", "location": "brazilsouth", "plan": "", "cost_kind": "variavel",
+                 "cost_usd": None, "cost_note": "", "paid": True}
+        with mock.patch.object(service, "_metrics", return_value={"ServiceApiHit": [{"total": 200}, {"total": 100}]}):
+            service._enrich_by_usage([cofre])
+        self.assertEqual(cofre["cost_kind"], "calculado")
+        self.assertAlmostEqual(cofre["cost_usd"], 0.0009, places=4)
+
+    def test_sem_metrica_continua_variavel_e_nao_quebra(self):
+        item = {"id": "/s/stg", "type": "Microsoft.Storage/storageAccounts", "location": "brazilsouth", "plan": "Standard_LRS",
+                "cost_kind": "variavel", "cost_usd": None, "cost_note": "x", "paid": True}
+        with mock.patch.object(service, "_metrics", return_value={}):
+            service._enrich_by_usage([item])
+        self.assertEqual(item["cost_kind"], "variavel")
+        self.assertIsNone(item["cost_usd"])
+
+    def test_uso_do_plano_junta_cpu_e_memoria(self):
+        pts = lambda v: [{"average": x, "maximum": x + 5} for x in v]  # noqa: E731
+        got = {"CpuPercentage": pts([10] * 8), "MemoryPercentage": pts([40] * 8)}
+        with mock.patch.object(service, "_metrics", return_value=got):
+            uso = service._plan_usage({"id": "/s/plan"})
+        self.assertEqual(uso["series"], [40] * 8)  # vale o maior entre CPU e memória
+        self.assertEqual(uso["verdict"], "bom")

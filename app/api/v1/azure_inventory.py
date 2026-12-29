@@ -79,3 +79,17 @@ def save_note(payload: NotePayload, db: Session = Depends(get_db), user: User = 
     note.updated_at = datetime.now(timezone.utc)
     db.commit()
     return {"resource_id": key, "description": note.description, "owner": note.owner}
+
+
+@router.get("/usage")
+def resources_usage(refresh: bool = False, _: User = Depends(require_admin)):
+    """Uso dos últimos 7 dias dos planos de hospedagem (CPU e memória) e dos bancos (DTU), para o gráfico pequeno da tela."""
+    _ensure_enabled()
+    from app.azure_inventory import service
+
+    try:
+        inventory = service.get_inventory()
+        usage = service.get_usage(inventory["items"], refresh=refresh)
+    except RuntimeError as exc:
+        raise OrkaFlowException(502, f"Não consegui ler o Azure: {exc}") from exc
+    return {"usage": usage["usage"], "generated_at": datetime.fromtimestamp(usage["generated_at"], tz=timezone.utc).isoformat()}

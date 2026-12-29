@@ -2683,6 +2683,11 @@ GUIDE.update({
             "usd_brl": 5.5, "generated_at": "2026-12-29T15:00:00+00:00", "estimate": True,
         },
     },
+    "GET /api/v1/azure/usage": {
+        "summary": "Azure > Serviços: uso dos últimos 7 dias dos planos de hospedagem e dos bancos (somente leitura)",
+        "description": "Por recurso: série de uso em % (CPU e memória nos planos, DTU nos bancos), média, p95, pico e um veredito: `sobrando`, `bom`, `no_limite` ou `sem_dados`. Cache de 15 minutos; `refresh=true` ignora. Responde 503 quando `AZURE_INVENTORY_ENABLED` está desligado.\n\n" + _ADMIN,
+        "example_response": {"usage": {"/subscriptions/.../serverfarms/ASP-ELO": {"label": "CPU e memória", "series": [12.1, 14.0, 9.8], "avg": 12.0, "p95": 14.0, "max": 31.0, "verdict": "sobrando"}}, "generated_at": "2026-12-29T15:00:00+00:00"},
+    },
     "PUT /api/v1/azure/resources/note": {
         "summary": "Azure > Serviços: grava a descrição e o responsável de um recurso",
         "description": "Corpo: `resource_id` (id do recurso no Azure), `description` e `owner`. Vazio apaga. Só altera o banco do Regente, nada no Azure.\n\n" + _ADMIN,
