@@ -13,6 +13,12 @@ from app.models.azure_resource_note import AzureResourceNote
 SUB = "/subscriptions/s1"
 FARM_ID = f"{SUB}/resourceGroups/GR_ELO/providers/Microsoft.Web/serverfarms/ASP-ELO"
 SITE_ID = f"{SUB}/resourceGroups/GR_ELO/providers/Microsoft.Web/sites/elo-api"
+DB_ID = f"{SUB}/resourceGroups/BD/providers/Microsoft.Sql/servers/srv/databases/db1"
+DB_POOL_ID = f"{SUB}/resourceGroups/BD/providers/Microsoft.Sql/servers/srv/databases/db2"
+DBS = [  # como o Database Status descobre os bancos
+    {"id": DB_ID, "server": "srv", "name": "db1", "sku": "Standard", "tier": "Standard", "dtuModel": True, "dtuLimit": 20, "pool": None},
+    {"id": DB_POOL_ID, "server": "srv", "name": "db2", "sku": "Standard", "tier": "Standard", "dtuModel": True, "dtuLimit": 50, "pool": "pool1"},
+]
 
 
 def _fake_arm(path):
@@ -28,8 +34,9 @@ def _fake_arm(path):
              "type": "Microsoft.Web/staticSites", "location": "eastus2", "sku": {"name": "Standard"}},
             {"id": f"{SUB}/resourceGroups/GR_X/providers/Microsoft.Storage/storageAccounts/stg1", "name": "stg1",
              "type": "Microsoft.Storage/storageAccounts", "location": "brazilsouth", "sku": {"name": "Standard_LRS"}},
-            {"id": f"{SUB}/resourceGroups/BD/providers/Microsoft.Sql/servers/srv/databases/db1", "name": "srv/db1",
-             "type": "Microsoft.Sql/servers/databases", "location": "brazilsouth", "sku": {"name": "Standard"}},
+            {"id": DB_ID, "name": "srv/db1", "type": "Microsoft.Sql/servers/databases", "location": "brazilsouth", "sku": {"name": "Standard"}},
+            {"id": DB_POOL_ID, "name": "srv/db2", "type": "Microsoft.Sql/servers/databases", "location": "brazilsouth", "sku": {"name": "Standard"}},
+            {"id": f"{SUB}/resourceGroups/BD/providers/Microsoft.Sql/servers/srv", "name": "srv", "type": "Microsoft.Sql/servers", "location": "brazilsouth"},
             {"id": f"{SUB}/resourceGroups/GR_X/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mi", "name": "mi",
              "type": "Microsoft.ManagedIdentity/userAssignedIdentities", "location": "brazilsouth"},
         ]}
@@ -46,7 +53,8 @@ class EstimativaTests(unittest.TestCase):
         self.addCleanup(service.clear_cache)
 
     def _inventory(self, hourly=0.018):
-        with mock.patch.object(service, "_arm_get", _fake_arm), mock.patch.object(service, "plan_hourly_price", return_value=hourly):
+        with mock.patch.object(service, "_arm_get", _fake_arm), mock.patch.object(service, "plan_hourly_price", return_value=hourly), \
+                mock.patch("app.dbstatus.service.databases", return_value=DBS):
             return {i["name"]: i for i in service.get_inventory(refresh=True)["items"]}
 
     def test_plano_pago_vira_preco_por_hora_vezes_730(self):
@@ -69,11 +77,35 @@ class EstimativaTests(unittest.TestCase):
         self.assertEqual(itens["site-free"]["cost_kind"], "gratis")
         self.assertEqual(itens["site-std"]["cost_usd"], 9.0)
 
-    def test_armazenamento_e_variavel_e_banco_manda_para_a_tela_database(self):
+    def test_armazenamento_e_variavel(self):
         itens = self._inventory()
         self.assertEqual(itens["stg1"]["cost_kind"], "variavel")
         self.assertIsNone(itens["stg1"]["cost_usd"])
-        self.assertEqual(itens["srv/db1"]["cost_kind"], "ver_database")
+
+    def test_banco_usa_o_mesmo_preco_da_tela_database(self):
+        from app.dbstatus.service import LADDER
+
+        banco = self._inventory()["srv/db1"]
+        preco_s1 = next(r[2] for r in LADDER["dtu"] if r[0] == 20)
+        self.assertEqual(banco["cost_kind"], "fixo")
+        self.assertEqual(banco["cost_usd"], preco_s1)
+        self.assertEqual(banco["plan"], "S1 (20 DTU)")
+
+    def test_banco_em_pool_nao_soma_e_servidor_nao_cobra(self):
+        itens = self._inventory()
+        self.assertEqual(itens["srv/db2"]["cost_kind"], "ver_database")
+        self.assertIsNone(itens["srv/db2"]["cost_usd"])
+        self.assertEqual(itens["srv"]["cost_kind"], "gratis")
+
+    def test_banco_master_do_servidor_e_gratis(self):
+        est = service._estimate_database({"type": "Microsoft.Sql/servers/databases", "name": "srv/master"}, None, "GP_SYSTEM")
+        self.assertEqual(est["cost_kind"], "gratis")
+
+    def test_banco_premium_ou_fora_da_tabela_fica_sem_preco(self):
+        est = service._estimate_database({"type": "Microsoft.Sql/servers/databases"},
+                                         {"sku": "Premium", "tier": "Premium", "dtuModel": True, "dtuLimit": 125, "pool": None}, "Premium")
+        self.assertEqual(est["cost_kind"], "desconhecido")
+        self.assertIsNone(est["cost_usd"])
 
     def test_identidade_nao_tem_custo(self):
         self.assertEqual(self._inventory()["mi"]["cost_kind"], "gratis")
@@ -86,7 +118,10 @@ class EstimativaTests(unittest.TestCase):
     def test_total_soma_so_o_que_tem_valor_de_tabela(self):
         itens = list(self._inventory(0.018).values())
         resumo = service.summarize(itens)
-        self.assertAlmostEqual(resumo["total_usd"], round(0.018 * 730, 2) + 9.0)
+        from app.dbstatus.service import LADDER
+
+        preco_s1 = next(r[2] for r in LADDER["dtu"] if r[0] == 20)
+        self.assertAlmostEqual(resumo["total_usd"], round(0.018 * 730, 2) + 9.0 + preco_s1)
         self.assertEqual(resumo["resources"], len(itens))
         self.assertEqual(resumo["without_description"], len(itens))
 
@@ -122,7 +157,8 @@ class RotasTests(unittest.TestCase):
                 api.save_note(api.NotePayload(resource_id=FARM_ID), db=self.db, user=self.admin)
 
     def test_nota_aparece_na_lista_e_e_gravada_sem_depender_de_maiusculas(self):
-        with self._settings(), mock.patch.object(service, "_arm_get", _fake_arm), mock.patch.object(service, "plan_hourly_price", return_value=0.018):
+        with self._settings(), mock.patch.object(service, "_arm_get", _fake_arm), mock.patch.object(service, "plan_hourly_price", return_value=0.018), \
+                mock.patch("app.dbstatus.service.databases", return_value=DBS):
             api.save_note(api.NotePayload(resource_id=FARM_ID, description="  Plano do ELO  ", owner="Tharles"), db=self.db, user=self.admin)
             resposta = api.list_resources(refresh=True, db=self.db, _=self.admin)
         plano = next(i for i in resposta["items"] if i["name"] == "ASP-ELO")
@@ -133,7 +169,8 @@ class RotasTests(unittest.TestCase):
         self.assertEqual(resposta["summary"]["without_description"], len(resposta["items"]) - 1)
 
     def test_nota_vazia_apaga_e_nao_altera_o_cache_do_inventario(self):
-        with self._settings(), mock.patch.object(service, "_arm_get", _fake_arm), mock.patch.object(service, "plan_hourly_price", return_value=0.018):
+        with self._settings(), mock.patch.object(service, "_arm_get", _fake_arm), mock.patch.object(service, "plan_hourly_price", return_value=0.018), \
+                mock.patch("app.dbstatus.service.databases", return_value=DBS):
             api.save_note(api.NotePayload(resource_id=FARM_ID, description="x"), db=self.db, user=self.admin)
             api.save_note(api.NotePayload(resource_id=FARM_ID, description="  "), db=self.db, user=self.admin)
             resposta = api.list_resources(refresh=True, db=self.db, _=self.admin)

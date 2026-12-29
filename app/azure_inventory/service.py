@@ -135,6 +135,27 @@ def plan_hourly_price(sku_name: str, region: str, linux: bool) -> float | None:
     return price
 
 
+def _estimate_database(resource: dict, db: dict | None, sku_name: str) -> dict:
+    """Banco SQL: mesmo preço da tela Database (tabela por DTU, `LADDER` do Database Status), para os números baterem."""
+    plan = (db or {}).get("sku") or sku_name
+    if (resource.get("name") or "").lower().endswith("/master"):
+        return {"plan": plan, "paid": False, "cost_usd": 0.0, "cost_kind": "gratis", "cost_note": "Banco de sistema do servidor, sem custo."}
+    if not db:
+        return {"plan": plan, "paid": True, "cost_usd": None, "cost_kind": "ver_database", "cost_note": "Veja o custo na tela Database."}
+    if db.get("pool"):
+        return {"plan": f"{plan} (pool {db['pool']})", "paid": True, "cost_usd": None, "cost_kind": "ver_database",
+                "cost_note": "Banco em pool elástico: o custo é do pool, não do banco."}
+    from app.dbstatus.service import LADDER  # mesma tabela que a tela Database usa
+
+    if db.get("dtuModel") and db.get("tier") != "Premium":
+        row = next((r for r in LADDER["dtu"] if r[0] == db.get("dtuLimit")), None)
+        if row and row[2] is not None:
+            return {"plan": f"{row[1]} ({row[0]} DTU)", "paid": True, "cost_usd": float(row[2]), "cost_kind": "fixo",
+                    "cost_note": "Mesma tabela por DTU da tela Database (inclui até o limite de armazenamento do nível)."}
+    return {"plan": plan, "paid": True, "cost_usd": None, "cost_kind": "desconhecido",
+            "cost_note": "Nível sem preço na tabela da tela Database (Premium, vCore ou serverless)."}
+
+
 # --------------------------------------------------------------------------- estimativa por recurso
 FREE_PLAN_SKUS = {"F1", "FREE", "D1"}
 
@@ -180,9 +201,12 @@ def _estimate(resource: dict, details: dict) -> dict:
         return {"plan": sku_name, "paid": True, "cost_usd": None, "cost_kind": "variavel",
                 "cost_note": "Varia com o volume guardado e as transações; em contas pequenas costuma ser centavos."}
 
-    if rtype in ("microsoft.sql/servers", "microsoft.sql/servers/databases"):
-        return {"plan": sku_name, "paid": True, "cost_usd": None, "cost_kind": "ver_database",
-                "cost_note": "Veja o custo na tela Database."}
+    if rtype == "microsoft.sql/servers":
+        return {"plan": "", "paid": False, "cost_usd": 0.0, "cost_kind": "gratis",
+                "cost_note": "O servidor SQL não cobra por si; o custo está em cada banco."}
+
+    if rtype == "microsoft.sql/servers/databases":
+        return _estimate_database(resource, details.get("db"), sku_name)
 
     if rtype in ("microsoft.cache/redisenterprise", "microsoft.cache/redis"):
         return {"plan": sku_name, "paid": True, "cost_usd": None, "cost_kind": "desconhecido",
@@ -220,6 +244,12 @@ def _load_inventory() -> dict:
                                                   "host": p.get("defaultHostName"), "kind": s.get("kind") or ""}
 
     names = {(r.get("id") or "").lower(): r.get("name") for r in resources}  # nome com as maiúsculas originais
+    try:
+        from app.dbstatus.service import databases  # mesmos bancos e níveis da tela Database
+
+        dbs = {(d.get("id") or "").lower(): d for d in databases()}
+    except Exception:  # sem isso o banco só perde o valor, a tela continua
+        dbs = {}
     items = []
     for r in resources:
         rid = r.get("id") or ""
@@ -232,6 +262,8 @@ def _load_inventory() -> dict:
         state = None
         if rtype == "microsoft.web/serverfarms":
             details = farms.get(key, {})
+        elif rtype == "microsoft.sql/servers/databases":
+            details = {"db": dbs.get(key)}
         elif rtype == "microsoft.web/sites":
             s = sites.get(key, {})
             farm_name = names.get(s.get("farm_id") or "") or (s.get("farm_id") or "").rsplit("/", 1)[-1]
