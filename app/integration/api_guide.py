@@ -2669,6 +2669,26 @@ GUIDE.update({
         ),
         "example_response": {"servers": ["alzbdsqlbi"], "databases": [{"server": "alzbdsqlbi", "name": "DW-ALZ", "sku": "Standard"}]},
     },
+    "GET /api/v1/azure/resources": {
+        "summary": "Azure > Serviços: recursos da assinatura com plano e custo mensal estimado (somente leitura)",
+        "description": (
+            "Lista os recursos do Azure (planos, aplicativos web, sites estáticos, armazenamento, cofres...) com o plano, se é pago e o "
+            "custo mensal ESTIMADO em dólar pela tabela de preços pública do Azure (não é a fatura). `cost_kind`: fixo, gratis, "
+            "variavel, ver_database, dentro_do_plano ou desconhecido. Traz a descrição e o responsável digitados na tela. "
+            "`refresh=true` ignora o cache de 30 minutos. Responde 503 quando `AZURE_INVENTORY_ENABLED` está desligado.\n\n" + _ADMIN
+        ),
+        "example_response": {
+            "items": [{"id": "/subscriptions/.../serverfarms/ASP-ELO", "name": "ASP-ELO", "type_label": "Plano de hospedagem", "group": "Hospedagem", "plan": "B1 (Linux)", "paid": True, "cost_usd": 14.6, "cost_kind": "fixo", "description": "Plano do ELO", "owner": "Tharles"}],
+            "summary": {"total_usd": 443.6, "resources": 107, "without_description": 106},
+            "usd_brl": 5.5, "generated_at": "2026-12-29T15:00:00+00:00", "estimate": True,
+        },
+    },
+    "PUT /api/v1/azure/resources/note": {
+        "summary": "Azure > Serviços: grava a descrição e o responsável de um recurso",
+        "description": "Corpo: `resource_id` (id do recurso no Azure), `description` e `owner`. Vazio apaga. Só altera o banco do Regente, nada no Azure.\n\n" + _ADMIN,
+        "example_request": {"resource_id": "/subscriptions/.../serverfarms/ASP-ELO", "description": "Plano do ELO", "owner": "Tharles"},
+        "example_response": {"resource_id": "/subscriptions/.../serverfarms/asp-elo", "description": "Plano do ELO", "owner": "Tharles"},
+    },
     "GET /api/v1/events/rules": {
         "summary": "Lista as regras de evento",
         "description": "Query opcional `active`. Cada regra traz o escopo, o gatilho, as etapas prévias e o envio principal.\n\n" + _BEARER,

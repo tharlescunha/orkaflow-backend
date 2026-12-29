@@ -51,6 +51,7 @@ from app.models.revoked_token import RevokedToken
 from app.models.git_environment import GitEnvironment
 from app.models.sync_check import SyncAutomationPick, SyncCheck
 from app.models.system_setting import SystemSetting
+from app.models.azure_resource_note import AzureResourceNote  # noqa: F401
 from app.models.ai_usage import AiUsageCall, AiUsageEvent, AiUsageMetric, AiUsageSession, AiUsageToolCall
 
 

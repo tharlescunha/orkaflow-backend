@@ -152,6 +152,10 @@ class Settings(BaseSettings):
     # Database Status (monitoramento dos bancos Azure SQL). Desligado por padrão: só liga onde o servidor tem
     # identidade com acesso de leitura aos bancos (App Service). Ver app/dbstatus/service.py.
     dbstatus_enabled: bool = Field(False, alias="DBSTATUS_ENABLED")
+    # Azure > Serviços (inventário e custo estimado dos recursos da assinatura). Desligado por padrão; usa o mesmo
+    # acesso de leitura do Database Status. `AZURE_USD_BRL` é só para mostrar o valor em reais (estimativa).
+    azure_inventory_enabled: bool = Field(False, alias="AZURE_INVENTORY_ENABLED")
+    azure_usd_brl: float = Field(5.5, alias="AZURE_USD_BRL")
     # Login com a conta Microsoft (SSO, Microsoft Entra ID). Identificadores públicos do aplicativo registrado pela TI
     # (ID do diretório e ID do aplicativo); sem segredo. Vazios = botão apagado e rota recusando tudo.
     ms_tenant_id: str | None = Field(None, alias="MS_TENANT_ID")
