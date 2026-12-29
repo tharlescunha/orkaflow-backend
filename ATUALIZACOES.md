@@ -30,6 +30,41 @@ Use `--solicitante "Nome"` só quando outra pessoa pediu aquilo. Depois faça o 
 
 ---
 
+## v3.17.0.0 · Geral · 2026-12-29 10:21
+
+**Azure > Serviços: inventário e custo estimado; AI Usage abre em Hoje**
+
+- **Commits:** backend `99b1da2` · frontend `3814938`, `bb19078`
+
+**Problema:** Ninguém sabia quantos serviços existem no Azure, em que plano estão nem quanto custam por mês. Na tela AI Usage, abrir em 30 dias pesava e o dia a dia olha só o dia de hoje.
+
+**Solução:** Nova categoria Azure no menu, com a tela Serviços (recursos, plano, pago ou gratuito, custo mensal estimado pela tabela de preços do Azure e descrição e responsável editáveis) e a tela Database logo depois. Desligada por padrão (AZURE_INVENTORY_ENABLED). A tela AI Usage agora abre em Hoje. O custo real depende de permissão no Azure e entra em outra etapa.
+
+<details>
+<summary>Arquivos alterados (17)</summary>
+
+- `A` backend · `alembic/versions/d7f9b1c3e5a8_azure_resource_notes.py`
+- `M` backend · `app/api/router.py`
+- `A` backend · `app/api/v1/azure_inventory.py`
+- `A` backend · `app/azure_inventory/__init__.py`
+- `A` backend · `app/azure_inventory/service.py`
+- `M` backend · `app/core/config.py`
+- `M` backend · `app/integration/api_guide.py`
+- `M` backend · `app/models/__init__.py`
+- `A` backend · `app/models/azure_resource_note.py`
+- `A` backend · `docs/DESENHO_AZURE_SERVICOS_2026-12-29.md`
+- `A` backend · `scripts/carga_projetos_ia.py`
+- `A` backend · `tests/test_azure_inventory.py`
+- `M` frontend · `src/app/router/index.tsx`
+- `M` frontend · `src/lib/navigation.ts`
+- `M` frontend · `src/pages/ai-usage/ai-usage-page.tsx`
+- `A` frontend · `src/pages/azure/azure-services-page.tsx`
+- `A` frontend · `src/services/api/azure-inventory.ts`
+
+</details>
+
+---
+
 ## v3.16.6.0 · Melhoria · 2026-12-21 18:41
 
 **Troca do endereço da API nas máquinas pelo Regente (desligada por padrão)**
