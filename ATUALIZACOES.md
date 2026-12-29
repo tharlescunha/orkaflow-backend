@@ -30,6 +30,30 @@ Use `--solicitante "Nome"` só quando outra pessoa pediu aquilo. Depois faça o 
 
 ---
 
+## v3.17.1.0 · Melhoria · 2026-12-29 10:34
+
+**Azure > Serviços: custo dos bancos, custo calculado pelo uso e gráfico de uso**
+
+- **Commits:** backend `bd1f19d`, `17a7c37` · frontend `3d7e66e`
+
+**Problema:** A tela Serviços não incluía o custo dos bancos SQL no total, mostrava 'varia com o uso' em vários serviços e não dava para ver se um plano estava grande ou pequeno demais.
+
+**Solução:** O total mensal agora inclui os 19 bancos (mesma tabela por DTU da tela Database). Armazenamento, cofres, Application Insights e alertas ganharam um valor calculado pelo uso dos últimos 30 dias. Planos de hospedagem e bancos ganharam o gráfico pequeno de uso dos últimos 7 dias, com média e veredito Sobrando, Bom ou No limite.
+
+<details>
+<summary>Arquivos alterados (6)</summary>
+
+- `M` backend · `app/api/v1/azure_inventory.py`
+- `M` backend · `app/azure_inventory/service.py`
+- `M` backend · `app/integration/api_guide.py`
+- `M` backend · `tests/test_azure_inventory.py`
+- `M` frontend · `src/pages/azure/azure-services-page.tsx`
+- `M` frontend · `src/services/api/azure-inventory.ts`
+
+</details>
+
+---
+
 ## v3.17.0.0 · Geral · 2026-12-29 10:21
 
 **Azure > Serviços: inventário e custo estimado; AI Usage abre em Hoje**
